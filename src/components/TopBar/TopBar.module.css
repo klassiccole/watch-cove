@@ -1,0 +1,10 @@
+
+/* self-host patch: marquee scroll for overlong now-playing titles */
+@keyframes marquee {
+  0%, 15% {
+    transform: translateX(0);
+  }
+  85%, 100% {
+    transform: translateX(calc(-1 * var(--marquee-distance, 0px)));
+  }
+}

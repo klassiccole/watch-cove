@@ -1,10 +1,11 @@
-.controlsContainer {
-  position: absolute;
-  width: 100%;
-  bottom: 0px;
-}
-
 .controls {
+  /* self-host patch: absolutely anchored to the bottom of the player row
+     (which is position:relative). The in-flow version overflowed the fixed-height
+     column on desktop (page scroll) and floated to the top on mobile (flex order). */
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
   color: whitesmoke;
   display: flex;
   align-items: center;

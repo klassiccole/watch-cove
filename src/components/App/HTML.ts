@@ -144,7 +144,9 @@ export class HTML implements Player {
         track.srclang = "en";
         track.src = url;
         leftVideo.appendChild(track);
-        leftVideo.textTracks[0].mode = "showing";
+        // self-host patch: captions OFF by default (track is loaded, user can enable
+        // via the CC/subtitle controls — "showing" here turned them on automatically)
+        leftVideo.textTracks[0].mode = "hidden";
       }
     }
   };

@@ -6,7 +6,12 @@ import cors from "cors";
 import https from "node:https";
 import http from "node:http";
 import { Server } from "socket.io";
-import { searchYoutube, youtubePlaylist } from "./utils/youtube.ts";
+import {
+  searchYoutube,
+  youtubePlaylist,
+  fetchYoutubeVideo,
+  getYoutubeVideoID, // self-host patch: resolveTitle endpoint
+} from "./utils/youtube.ts";
 import { Room } from "./room.ts";
 import { redis, redisCount } from "./utils/redis.ts";
 import {
@@ -64,7 +69,15 @@ if (config.SSL_KEY_FILE && config.SSL_CRT_FILE) {
 }
 server?.listen(config.PORT, config.HOST);
 
-const io = new Server(server, { cors: {}, transports: ["websocket"] });
+const io = new Server(server, {
+  cors: {},
+  // self-host patch: allow long-polling fallback + relaxed timeouts — mobile networks
+  // (cellular/CGNAT/flaky relays) can fail WebSocket-only handshakes, leaving users
+  // "disconnected from the server" until repeated refreshes
+  transports: ["websocket", "polling"],
+  pingInterval: 25000,
+  pingTimeout: 60000,
+});
 io.engine.use(async (req: any, res: Response, next: () => void) => {
   const roomId = req._query.roomId;
   if (!roomId) {
@@ -388,6 +401,172 @@ app.post("/createRoom", async (req, res) => {
     throw e;
   }
   res.json({ name });
+});
+
+// ─── WP: numbered rooms (room1-room6) ─────────────────────────────────────
+// self-host patch: fixed-name rooms, no auth, no DB. The server owns the counter —
+// single source of truth so every device gets the same sequence.
+const MAX_NUMBERED_ROOMS = 6;
+let numberedRoomCounter = 0;
+app.post("/createNumberedRoom", async (req, res) => {
+  const n = (numberedRoomCounter % MAX_NUMBERED_ROOMS) + 1;
+  numberedRoomCounter += 1;
+  const candidate = "/room" + n;
+  if (!rooms.has(candidate)) {
+    const newRoom = new Room(io, candidate);
+    rooms.set(candidate, newRoom);
+    console.log("createNumberedRoom: ", candidate);
+  }
+  res.json({ name: candidate });
+});
+
+// ─── WP: Giphy GIF search (chat) ──────────────────────────────────────
+// self-host patch: proxies api.giphy.com so the API key stays server-side
+const GIPHY_API_KEY = process.env.GIPHY_API_KEY || "";
+app.get("/giphy/search", async (req, res) => {
+  if (!GIPHY_API_KEY) {
+    res.status(404).json({ error: "giphy not configured" });
+    return;
+  }
+  const q = String(req.query.q ?? "").trim();
+  if (!q) {
+    res.json({ results: [] });
+    return;
+  }
+  try {
+    const giphyUrl =
+      "https://api.giphy.com/v1/gifs/search?api_key=" +
+      encodeURIComponent(GIPHY_API_KEY) +
+      "&q=" +
+      encodeURIComponent(q) +
+      "&limit=24&rating=pg-13";
+    const giphyResp = await fetch(giphyUrl);
+    if (!giphyResp.ok) {
+      res.status(500).json({ error: "giphy request failed" });
+      return;
+    }
+    const data = await giphyResp.json();
+    const results = (data.data ?? [])
+      .map((g: any) => ({
+        url: g.images?.fixed_width?.url ?? g.images?.original?.url ?? "",
+        preview: g.images?.fixed_width_downsampled?.url ?? g.images?.fixed_width?.url ?? "",
+        title: g.title ?? "",
+      }))
+      .filter((r: any) => r.url);
+    res.json({ results });
+  } catch (e) {
+    res.status(500).json({ error: "failed" });
+  }
+});
+
+// ─── WP: YouTube title resolution ────────────────────────────────────
+// self-host patch: for direct-hosted YouTube links not in the playlist
+app.get("/resolveTitle", async (req, res) => {
+  const url = String(req.query.url ?? "");
+  const id = getYoutubeVideoID(url);
+  if (!id) {
+    res.status(400).json({ error: "not a youtube url" });
+    return;
+  }
+  try {
+    const video = await fetchYoutubeVideo(id);
+    res.json({ name: video?.name ?? "" });
+  } catch (e) {
+    res.status(500).json({ error: "failed" });
+  }
+});
+
+// ─── WP: Archive (file browse/stream) ────────────────────────────────
+// self-host patch: read-only listing + Range-enabled streaming under ARCHIVE_DIR
+const ARCHIVE_DIR = process.env.ARCHIVE_DIR || "/archive";
+const ARCHIVE_VIDEO_EXTS = [".mp4", ".m4v", ".webm", ".mov", ".ogv", ".ogg"];
+
+function safeArchivePath(relPath: string): string | null {
+  const base = path.resolve(ARCHIVE_DIR);
+  const abs = path.resolve(base, relPath.replace(/^(\/|\\)+/, ""));
+  if (abs !== base && !abs.startsWith(base + path.sep)) {
+    return null;
+  }
+  return abs;
+}
+
+app.get("/archive/list", async (req, res) => {
+  const rel = String(req.query.path ?? "");
+  const abs = safeArchivePath(rel);
+  if (!abs) {
+    res.status(400).json({ error: "bad path" });
+    return;
+  }
+  let entries;
+  try {
+    entries = await fs.promises.readdir(abs, { withFileTypes: true });
+  } catch (e) {
+    res.status(400).json({ error: "bad path" });
+    return;
+  }
+  const folders: string[] = [];
+  const files: string[] = [];
+  for (const entry of entries) {
+    if (entry.name.startsWith(".")) continue;
+    if (entry.isDirectory()) {
+      folders.push(entry.name);
+    } else if (ARCHIVE_VIDEO_EXTS.includes(path.extname(entry.name).toLowerCase())) {
+      files.push(entry.name);
+    }
+  }
+  folders.sort();
+  files.sort();
+  res.json({ path: rel, folders, files });
+});
+
+// self-host patch: recursive filename search over ARCHIVE_DIR for the URL-bar dropdown
+app.get("/archive/search", async (req, res) => {
+  const q = String(req.query.q ?? "").toLowerCase();
+  const results: { path: string; name: string }[] = [];
+  const walk = async (dir: string, rel: string, depth: number): Promise<void> => {
+    if (depth > 5 || results.length >= 25) {
+      return;
+    }
+    let entries;
+    try {
+      entries = await fs.promises.readdir(dir, { withFileTypes: true });
+    } catch (e) {
+      return;
+    }
+    for (const entry of entries) {
+      if (results.length >= 25) {
+        return;
+      }
+      if (entry.name.startsWith(".")) continue;
+      const relChild = rel ? rel + "/" + entry.name : entry.name;
+      if (entry.isDirectory()) {
+        await walk(path.join(dir, entry.name), relChild, depth + 1);
+      } else if (
+        ARCHIVE_VIDEO_EXTS.includes(path.extname(entry.name).toLowerCase())
+      ) {
+        if (!q || entry.name.toLowerCase().includes(q)) {
+          results.push({ path: relChild, name: relChild });
+        }
+      }
+    }
+  };
+  await walk(ARCHIVE_DIR, "", 0);
+  res.json({ results });
+});
+
+app.get("/archive/file", (req, res) => {
+  const rel = String(req.query.path ?? "");
+  const abs = safeArchivePath(rel);
+  if (!abs) {
+    res.status(400).json({ error: "bad path" });
+    return;
+  }
+  // sendFile honors Range headers, which the HTML5 player needs for seeking
+  res.sendFile(abs, { dotfiles: "deny" }, (err) => {
+    if (err && !res.headersSent) {
+      res.status(404).json({ error: "not found" });
+    }
+  });
 });
 
 app.post("/checkoutSub", async (req, res) => {

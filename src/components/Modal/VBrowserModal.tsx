@@ -1,6 +1,5 @@
 import React from "react";
 import { Modal, Button, Table, Alert, Select, Avatar } from "@mantine/core";
-import { SignInButton } from "../TopBar/TopBar";
 import { serverPath } from "../../utils/utils";
 import { SubscribeButton } from "../SubscribeButton/SubscribeButton";
 import config from "../../config";
@@ -158,7 +157,7 @@ export class VBrowserModal extends React.Component<{
                     <LaunchButton large={false} />
                   )
                 ) : (
-                  <SignInButton />
+                  <span style={{ opacity: 0.6 }}>Not available</span>
                 )}
               </Table.Td>
               <Table.Td>

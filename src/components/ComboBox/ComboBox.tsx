@@ -1,6 +1,7 @@
 import React from "react";
 import {
   debounce,
+  getArchiveResults, // self-host patch: mix Archive files into the dropdown
   getMediaPathResults,
   getYouTubeResults,
   isHttp,
@@ -76,8 +77,24 @@ export class ComboBox extends React.Component<ComboBoxProps, ComboBoxState> {
         ];
       }
     } else {
-      const data = await getYouTubeResults(query);
-      items = data;
+      // self-host patch: mix YouTube and Archive results for text queries.
+      // Relevance rule: if the query covers a large fraction of an Archive
+      // filename (>= 50%), the Archive results are strongly matching and jump
+      // to the top; short/vague queries keep Archive below YouTube.
+      const [youtubeResults, archiveResults] = await Promise.all([
+        getYouTubeResults(query),
+        getArchiveResults(query),
+      ]);
+      const q = query.toLowerCase();
+      const relevance = (r: SearchResult) => {
+        const filename = (r.name.split("/").pop() ?? "").toLowerCase();
+        return q.length / Math.max(filename.length, 1);
+      };
+      const strongArchive = archiveResults.filter((r) => relevance(r) >= 0.5);
+      const weakArchive = archiveResults.filter((r) => relevance(r) < 0.5);
+      items = strongArchive.length
+        ? [...strongArchive, ...youtubeResults, ...weakArchive]
+        : [...youtubeResults, ...archiveResults];
     }
     this.setState({
       loading: false,

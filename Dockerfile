@@ -4,7 +4,7 @@ COPY . /usr/src
 
 WORKDIR /usr/src
 
-RUN npm ci
+RUN npm install --no-audit --no-fund
 
 RUN npm run build
 

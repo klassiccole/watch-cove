@@ -3,7 +3,8 @@
   <head>
     <meta charset="utf-8" />
     <link rel="icon" href="/favicon.ico" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <!-- self-host patch: disable pinch zoom on mobile so swipe gestures don't zoom the page -->
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
     <meta name="theme-color" content="#000000" />
     <meta
       name="description"
@@ -11,7 +12,7 @@
     />
     <meta name="company" content="Gravitech LLC" />
     <meta property="og:image" content="/screenshot4.png" />
-    <title>WatchParty</title>
+    <title>Watch</title>
     <script type="module" src="./src/index.tsx"></script>
   </head>
   <body>

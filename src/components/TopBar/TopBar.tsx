@@ -1,9 +1,9 @@
-import React, { useCallback, useContext } from "react";
-import { serverPath, getUserImage, softWhite } from "../../utils/utils";
+import React, { useCallback, useContext, useEffect, useRef, useState } from "react";
+import { serverPath, getUserImage, softWhite, isMobile } from "../../utils/utils";
+import { WP_THEMES, useWpTheme } from "../../utils/themes"; // self-host patch: theme-aware wordmark
 import { ActionIcon, Avatar, Button, Menu, Text } from "@mantine/core";
 import firebase from "firebase/compat/app";
 import "firebase/compat/auth";
-import { LoginModal } from "../Modal/LoginModal";
 import { SubscribeButton } from "../SubscribeButton/SubscribeButton";
 import { ProfileModal } from "../Modal/ProfileModal";
 import Announce from "../Announce/Announce";
@@ -29,6 +29,31 @@ export async function createRoom(
   openNewTab: boolean | undefined,
   video: string = "",
 ) {
+  // self-host patch: numbered rooms room1-room6 (cap 6), no server round-trip,
+  // no persistence — joining a room name recreates it if it died.
+  if (!video) {
+    // self-host patch: server picks the next number (room1-room6) so all devices stay in sync
+    let name = "";
+    try {
+      const resp = await fetch(serverPath + "/createNumberedRoom", { method: "POST" });
+      if (resp.ok) {
+        const data = await resp.json();
+        name = data.name;
+      }
+    } catch (e) {
+      // fall through to the local fallback below
+    }
+    if (!name) {
+      // offline fallback: just go to room1
+      name = "/room1";
+    }
+    if (openNewTab) {
+      window.open("/watch" + name);
+    } else {
+      window.location.assign("/watch" + name);
+    }
+    return;
+  }
   const uid = user?.uid;
   const token = await user?.getIdToken();
   const response = await fetch(serverPath + "/createRoom", {
@@ -56,6 +81,9 @@ export const NewRoomButton = (props: {
   openNewTab?: boolean;
 }) => {
   const context = useContext(MetadataContext);
+  // self-host patch: wordmark follows the selected palette
+  const { themeName } = useWpTheme();
+  const palette = WP_THEMES[themeName] ?? WP_THEMES.ember;
   const onClick = useCallback(async () => {
     await createRoom(context.user, props.openNewTab);
   }, [context.user, props.openNewTab]);
@@ -63,68 +91,13 @@ export const NewRoomButton = (props: {
     <Button
       size={props.size}
       onClick={onClick}
-      leftSection={<IconCirclePlusFilled />}
+      leftSection={isMobile() ? undefined : <IconCirclePlusFilled />}
     >
-      New Room
+      {isMobile() ? <IconCirclePlusFilled /> : "New Room"}
     </Button>
   );
 };
 
-type SignInButtonProps = {};
-
-export class SignInButton extends React.Component<SignInButtonProps> {
-  static contextType = MetadataContext;
-  declare context: React.ContextType<typeof MetadataContext>;
-  public state = { isLoginOpen: false, isProfileOpen: false, userImage: null };
-
-  async componentDidUpdate(prevProps: SignInButtonProps) {
-    if (this.context.user && !this.state.userImage) {
-      this.setState({ userImage: await getUserImage(this.context.user) });
-    }
-  }
-
-  render() {
-    if (this.context.user) {
-      return (
-        <div
-          style={{
-            margin: "4px",
-            minWidth: "40px",
-            alignItems: "center",
-            justifyContent: "center",
-            cursor: "pointer",
-          }}
-        >
-          <Avatar
-            src={this.state.userImage}
-            onClick={() => this.setState({ isProfileOpen: true })}
-          />
-          {this.state.isProfileOpen && this.context.user && (
-            <ProfileModal
-              userImage={this.state.userImage}
-              close={() => this.setState({ isProfileOpen: false })}
-            />
-          )}
-        </div>
-      );
-    }
-    return (
-      <React.Fragment>
-        {this.state.isLoginOpen && (
-          <LoginModal
-            closeModal={() => this.setState({ isLoginOpen: false })}
-          />
-        )}
-        <Button
-          leftSection={<IconLogin />}
-          onClick={() => this.setState({ isLoginOpen: true })}
-        >
-          Sign in
-        </Button>
-      </React.Fragment>
-    );
-  }
-}
 
 export class ListRoomsButton extends React.Component<{}> {
   static contextType = MetadataContext;
@@ -226,21 +199,55 @@ export const TopBar = (props: {
   roomTitle?: string;
   roomDescription?: string;
   roomTitleColor?: string;
+  mediaTitle?: string; // self-host patch: title of the currently playing video
 }) => {
   const context = useContext(MetadataContext);
+  // self-host patch: wordmark follows the selected palette
+  const { themeName } = useWpTheme();
+  const palette = WP_THEMES[themeName] ?? WP_THEMES.ember;
   const subscribeButton = <SubscribeButton />;
+  // ─── WP: now-playing title (center, marquee when overlong; desktop only) ───
+  const titleWrapRef = useRef<HTMLDivElement>(null);
+  const titleTextRef = useRef<HTMLDivElement>(null);
+  const [marquee, setMarquee] = useState({ distance: 0, duration: 12 });
+  useEffect(() => {
+    const measure = () => {
+      const wrap = titleWrapRef.current;
+      const text = titleTextRef.current;
+      if (!wrap || !text) {
+        setMarquee({ distance: 0, duration: 12 });
+        return;
+      }
+      const distance = text.scrollWidth - wrap.clientWidth;
+      if (distance > 8) {
+        setMarquee({ distance, duration: Math.max(8, distance / 25) });
+      } else {
+        setMarquee({ distance: 0, duration: 12 });
+      }
+    };
+    measure();
+    window.addEventListener("resize", measure);
+    return () => window.removeEventListener("resize", measure);
+  }, [props.mediaTitle]);
   return (
     <React.Fragment>
       <div
+        className={appStyles.topBarRoot}
         style={{
           display: "flex",
           flexWrap: "wrap",
-          padding: "4px 8px",
+          alignItems: "center",
+          padding: "8px 14px",
+          paddingBottom: "8px",
+          marginBottom: 0,
           rowGap: "8px",
         }}
       >
-        <a href="/" style={{ display: "flex" }}>
-          <img style={{ width: "56px", height: "56px" }} src="/logo192.png" />
+        <a href="/" style={{ display: "flex", marginRight: "14px" }}>
+          <img
+            style={{ width: "48px", height: "48px", borderRadius: "50%" }}
+            src="/logo192.png"
+          />
           {/* <div
               style={{
                 height: '48px',
@@ -310,34 +317,69 @@ export const TopBar = (props: {
                   alignItems: "center",
                 }}
               >
+                {/* self-host patch: wordmark simplified to just WATCH (was Watch/Pirate two-tone) */}
                 <div
                   style={{
                     textTransform: "uppercase",
                     fontWeight: 700,
-                    color: "#2185d0",
+                    color: palette.primary, // follows the selected palette
                     fontSize: "30px",
                     lineHeight: "30px",
                   }}
                 >
                   Watch
                 </div>
-                <div
-                  style={{
-                    textTransform: "uppercase",
-                    fontWeight: 700,
-                    color: "#21ba45",
-                    fontSize: "30px",
-                    lineHeight: "30px",
-                    marginLeft: "auto",
-                  }}
-                >
-                  Party
-                </div>
               </div>
             </a>
           </React.Fragment>
         )}
         <Announce />
+        {/* self-host patch: centered now-playing title between logo and New Room button */}
+        <div
+          style={{
+            flex: 1,
+            minWidth: 0,
+            display: "flex",
+            justifyContent: "center",
+            alignItems: "center",
+          }}
+        >
+          {!isMobile() && props.mediaTitle ? ( // self-host patch: now-playing title hidden on mobile
+            <div
+              ref={titleWrapRef}
+              title={props.mediaTitle}
+              style={{
+                minWidth: 0,
+                maxWidth: "100%",
+                overflow: "hidden",
+                whiteSpace: "nowrap",
+                fontSize: "24px",
+                fontWeight: 600,
+                lineHeight: "36px",
+                color: softWhite,
+                opacity: 0.9,
+              }}
+            >
+              <div
+                ref={titleTextRef}
+                style={
+                  marquee.distance > 0
+                    ? {
+                        display: "inline-block",
+                        whiteSpace: "nowrap",
+                        // self-host patch: scroll long titles (marquee)
+                        animation: `marquee ${marquee.duration.toFixed(1)}s linear infinite`,
+                        "--marquee-distance": `${marquee.distance}px`,
+                      } as React.CSSProperties
+                    : { display: "inline-block", whiteSpace: "nowrap" }
+                }
+              >
+                {props.mediaTitle}
+              </div>
+            </div>
+          ) : null}
+        </div>
+        {!isMobile() && (
         <div
           className={appStyles.mobileStack}
           style={{
@@ -347,42 +389,13 @@ export const TopBar = (props: {
             gap: "4px",
           }}
         >
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              gap: "4px",
-            }}
-          >
-            <ActionIcon
-              component="a"
-              color="gray"
-              size="lg"
-              href="https://discord.gg/3rYj5HV"
-              target="_blank"
-              rel="noopener noreferrer"
-              title="Discord"
-            >
-              <IconBrandDiscord />
-            </ActionIcon>
-            <ActionIcon
-              component="a"
-              color="gray"
-              size="lg"
-              href="https://github.com/howardchung/watchparty"
-              target="_blank"
-              rel="noopener noreferrer"
-              title="GitHub"
-            >
-              <IconBrandGithub />
-            </ActionIcon>
-          </div>
+          {/* self-host patch: Discord/GitHub links removed */}
           {!props.hideNewRoom && <NewRoomButton openNewTab />}
           {!props.hideMyRooms && context.user && <ListRoomsButton />}
           {subscribeButton}
-          {!props.hideSignin && <SignInButton />}
+          {/* self-host patch: Sign in button removed (no Firebase auth on this build) */}
         </div>
+        )}
       </div>
     </React.Fragment>
   );

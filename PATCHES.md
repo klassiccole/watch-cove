@@ -1,0 +1,98 @@
+# WatchPirate — Self-Host Patch Inventory
+
+Every intentional deviation from upstream `howardchung/watchparty`. All code changes are
+marked with `self-host patch` comments in-source — `grep -rn "self-host patch" src server`
+is the searchable index. Banners read `─── WP: <feature> ───`.
+
+## Rebuild
+
+```bash
+cd ~/watchparty && sudo docker compose up -d --build
+```
+Always **hard-refresh (Ctrl+Shift+R)** afterwards — stale cached HTML/JS causes most "bugs".
+
+## Updating from upstream
+
+```bash
+cd ~/watchparty/src && git pull
+```
+Local edits live in these files (expect conflicts; re-apply from the patch markers):
+`Dockerfile`, `index.html`, `src/index.tsx`, `src/App.tsx`-ish areas of
+`src/components/App/App.tsx`, `src/components/App/{App.module.css,HTML.ts}`,
+`src/components/TopBar/{TopBar.tsx,TopBar.module.css}`,
+`src/components/Controls/{Controls.tsx,Controls.module.css}`,
+`src/components/Chat/Chat.tsx`, `src/components/{Archive/ArchiveModal.tsx (new file),
+ComboBox/ComboBox.tsx,InviteButton/InviteButton.tsx}`, `src/utils/{utils.ts,examples.ts}`,
+`src/server/server.ts`.
+Known upstream bug: their `package-lock.json` is out of sync with `package.json`, so the
+Dockerfile uses `npm install` instead of `npm ci` (do not "fix" this back).
+
+## Configuration (env / files)
+
+| Setting | Where | Notes |
+|---|---|---|
+| `GIPHY_API_KEY` | docker-compose.yml | GIF search; server-side only |
+| `YOUTUBE_API_KEY` | docker-compose.yml | required for YouTube search + title resolution |
+| `ARCHIVE_DIR` | docker-compose.yml | defaults `/archive` (mount: `/mnt/Omega/VIDEO/MOVIES:/archive:ro`) |
+| Color palettes | `src/utils/themes.tsx` | 6 palettes, default **Ember**; constants in `utils.ts` (`WP_VOLUME_DEFAULT`, `WP_VOLUME_STEP`, `WP_SEEK_STEP`) |
+| Numbered rooms cap | `server/server.ts` | `MAX_NUMBERED_ROOMS = 6` |
+| Custom avatars | `src/utils/utils.ts` | `customAvatars` map, images in `src/public/avatars/` |
+
+## Feature patches (grouped)
+
+### Rooms
+- Landing page `/` redirects to `/watch/room1`
+- New Room button: numbered rooms `room1`–`room6`, server-owned counter
+  (`/createNumberedRoom`), wraps after 6; rooms auto-recreate on join if dead
+- New Room moves into the icon row on mobile (desktop: top bar)
+
+### Archive (server file browser)
+- Server endpoints: `/archive/list`, `/archive/search` (recursive, capped 25),
+  `/archive/file` (Range-enabled streaming)
+- Archive button + modal (browse folders, Queue, Play now); extension-filtered
+  (mp4/m4v/webm/mov/ogv — no transcoding, mkv/avi won't play)
+- Archive results mixed into the URL-bar dropdown; relevance rule: query covering
+  ≥50% of a filename promotes Archive results above YouTube
+
+### Playback sync
+- Captions off by default (`cc_load_policy=0` for the YT embed; subtitle tracks load hidden)
+- Mobile backgrounding: player state changes while `document.hidden` are not broadcast;
+  on return, `CMD:askHost` resyncs the returning viewer
+- Unmute overlay uses the remembered volume (was hard-coded max)
+
+### Volume
+- Perceptual curve (position²), default 50%, remembered per browser, scroll wheel ±5%
+- Position lives in App state (survives Controls remounts); never call `refreshControls`
+  during a slider drag
+
+### Timeline
+- Scroll wheel on the seek bar = ±5s for the whole room (uses fresh time via ref)
+
+### Media/queue
+- Direct "Play now" while the queue has items asks for confirmation
+  (Play Now / Add to Queue / Cancel)
+
+### Chat
+- Emoji picker loads the full bundled emoji set (`init({ data })`, no CDN)
+- GIF search panel (Giphy proxy), GIF button left of emoji, sends inline images;
+  image-only messages hide the raw URL text
+
+### Branding / UI
+- WatchPirate logo (rounded), favicon, tab title, WATCH/PIRATE wordmark (gold/crimson)
+- Color scheme: logo palette — gold primary accent, crimson reserved accents
+- Removed: Discord/GitHub/Sign-in/Settings/VBrowser buttons, demo link suggestions
+- Header spacing; mobile: icon-only centered buttons, rows reordered above the URL bar
+  via CSS `order`, pinch-zoom disabled, now-playing title desktop-only (marquee when long)
+- Custom avatars per username (see config table)
+
+### Server (misc)
+- `/resolveTitle` — YouTube title for direct-hosted links
+- Socket transport `polling` fallback + relaxed ping timeouts (mobile join reliability)
+- Upstream `startVBrowser`/`stopVBrowser` plumbing untouched (button removed)
+
+## Backups
+
+- Full patched source + compose: `/mnt/Omega/PROGRAMS/MY PROGRAMS/WatchPirate`
+- Refresh after major changes: copy `~/watchparty/src` (excluding `.git`) + `docker-compose.yml`
+- Emergency source recovery: `sudo docker cp watchparty:/usr/src/src/components/<file>` —
+  the container holds the source as of the last build

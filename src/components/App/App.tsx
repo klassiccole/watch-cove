@@ -1,11 +1,21 @@
 import type MediasoupClient from "mediasoup-client";
 import React from "react";
-import { Alert, Loader, Menu, Overlay, Select, Title } from "@mantine/core";
+import {
+  Alert,
+  Loader,
+  Menu,
+  Modal,
+  Overlay,
+  Select,
+  Text as MantineText,
+  Title,
+} from "@mantine/core";
 import io, { Socket } from "socket.io-client";
 import {
   formatSpeed,
   iceServers,
   isMobile,
+  WP_VOLUME_DEFAULT,
   serverPath,
   testAutoplay,
   openFileSelector,
@@ -36,13 +46,14 @@ import { getCurrentSettings } from "../Settings/LocalSettings";
 import { MultiStreamModal } from "../Modal/MultiStreamModal";
 import { ComboBox } from "../ComboBox/ComboBox";
 import { SearchComponent } from "../SearchComponent/SearchComponent";
+import { ThemeButton } from "../ThemeButton/ThemeButton"; // self-host patch: palette selector
+import { NewRoomButton } from "../TopBar/TopBar"; // self-host patch: New Room joins the button row on mobile
 import { Controls } from "../Controls/Controls";
 import { VBrowserModal } from "../Modal/VBrowserModal";
 import { SettingsModal } from "../Settings/SettingsModal";
+import { ArchiveModal } from "../Archive/ArchiveModal"; // self-host patch
 import { ErrorModal } from "../Modal/ErrorModal";
 import { PasswordModal } from "../Modal/PasswordModal";
-import { ScreenShareModal } from "../Modal/ScreenShareModal";
-import { FileShareModal } from "../Modal/FileShareModal";
 import {
   ClientTranscoder,
   isClientTranscodeSupported,
@@ -66,20 +77,20 @@ import {
 } from "@mantine/core";
 import {
   IconAntennaBars5,
-  IconBrowser,
   IconChevronLeft,
   IconChevronRight,
   IconDeviceMobile,
   IconFile,
   IconKeyboardFilled,
   IconList,
+  IconArchive, // self-host patch
   IconScreenShare,
-  IconSettings,
   IconUser,
   IconUserScreen,
   IconUsersGroup,
   IconVolume,
   IconX,
+  IconCpu, // self-host patch: Transcode toggle button (hardware icon)
 } from "@tabler/icons-react";
 import { InviteButton } from "../InviteButton/InviteButton";
 import type WebTorrent from "webtorrent";
@@ -159,8 +170,6 @@ interface AppState {
   currentTab: string;
   isSubscribeModalOpen: boolean;
   isVBrowserModalOpen: boolean;
-  isScreenShareModalOpen: boolean;
-  isFileShareModalOpen: boolean;
   isSubtitleModalOpen: boolean;
   isMultiSelectModalOpen: boolean;
   roomLock: string;
@@ -186,6 +195,9 @@ interface AppState {
   settingsModalOpen: boolean;
   convertProgress: number | undefined;
   convertEnabled: boolean;
+  archiveOpen: boolean; // self-host patch
+  pendingMedia?: string; // self-host patch: queued-jump confirmation
+  volumePos: number; // self-host patch: slider position (single source of truth in App state)
   // Audio tracks of the file being converted on this device, and which one is playing
   audioTracks: AudioTrackInfo[] | undefined;
   audioTrackId: number | undefined;
@@ -235,8 +247,6 @@ export class App extends React.Component<AppProps, AppState> {
       new URLSearchParams(window.location.search).get("tab") ?? "chat",
     isSubscribeModalOpen: false,
     isVBrowserModalOpen: false,
-    isScreenShareModalOpen: false,
-    isFileShareModalOpen: false,
     isSubtitleModalOpen: false,
     isMultiSelectModalOpen: false,
     roomLock: "",
@@ -273,6 +283,9 @@ export class App extends React.Component<AppProps, AppState> {
     settingsModalOpen: false,
     convertProgress: undefined,
     convertEnabled: window.localStorage.getItem("watchparty-convert") === "1",
+    archiveOpen: false, // self-host patch
+    pendingMedia: undefined as string | undefined, // self-host patch: queued-jump confirmation
+    volumePos: this.getSavedVolumePos(), // self-host patch
     audioTracks: undefined,
     audioTrackId: undefined,
   };
@@ -287,6 +300,8 @@ export class App extends React.Component<AppProps, AppState> {
   consumerConn?: RTCPeerConnection;
   progressUpdater?: number;
   heartbeat: number | undefined = undefined;
+  roomRetryDone: boolean = false; // self-host patch
+  joinAttempts: number = 0; // self-host patch: bounded auto-retry on flaky joins
   YouTubeInterface: YouTube = new YouTube(null);
   HTMLInterface: HTML = new HTML("leftVideo");
   Player = () => {
@@ -302,6 +317,19 @@ export class App extends React.Component<AppProps, AppState> {
   async componentDidMount() {
     document.onfullscreenchange = this.onFullScreenChange;
     document.onkeydown = this.onKeydown;
+
+    // self-host patch: when returning to a backgrounded tab (mobile), ask the
+    // server for the current host state so the returning viewer resyncs instead
+    // of staying paused/behind after the browser auto-paused their player
+    this.onVisibilityChange = () => {
+      if (!document.hidden && this.state.roomMedia) {
+        this.socket.emit("CMD:askHost");
+      }
+    };
+    document.addEventListener("visibilitychange", this.onVisibilityChange);
+
+    // self-host patch: apply default/remembered volume on load
+    this.HTMLInterface.setVolume(this.state.volumePos * this.state.volumePos);
 
     // Send heartbeat to the server
     this.heartbeat = window.setInterval(
@@ -328,6 +356,7 @@ export class App extends React.Component<AppProps, AppState> {
   componentWillUnmount() {
     document.removeEventListener("fullscreenchange", this.onFullScreenChange);
     document.removeEventListener("keydown", this.onKeydown);
+    document.removeEventListener("visibilitychange", this.onVisibilityChange); // self-host patch
     window.clearInterval(this.heartbeat);
   }
 
@@ -354,12 +383,33 @@ export class App extends React.Component<AppProps, AppState> {
     });
   };
 
+  // self-host patch: flaky joins (mobile networks, brief server restarts) used to
+  // show the error modal on the FIRST failure. Now: silently retry with backoff,
+  // only surface the modal after several failed attempts.
+  retryJoin = (roomId: string) => {
+    this.joinAttempts += 1;
+    if (this.joinAttempts > 5) {
+      this.setState({ overlayMsg: "Couldn't load this room." });
+      return;
+    }
+    window.setTimeout(() => this.join(roomId), 600 * this.joinAttempts);
+  };
+
   join = async (roomId: string) => {
+    this.socket?.disconnect();
     const password = getSavedPasswords()[roomId] ?? "";
-    const response = await fetch(serverPath + "/resolveShard" + roomId);
-    const shard = Number(await response.text()) || "";
+    let shard: string = "";
+    try {
+      const response = await fetch(serverPath + "/resolveShard" + roomId);
+      shard = String(Number(await response.text()) || "");
+    } catch (e) {
+      // shard lookup failed (server briefly unreachable) — retry, empty shard is fine
+      this.retryJoin(roomId);
+      return;
+    }
     const socket = io(serverPath + roomId, {
-      transports: ["websocket"],
+      // self-host patch: polling fallback for mobile networks (see server config)
+      transports: ["websocket", "polling"],
       query: {
         clientId,
         password,
@@ -372,6 +422,7 @@ export class App extends React.Component<AppProps, AppState> {
     });
     this.socket = socket;
     socket.on("connect", async () => {
+      this.joinAttempts = 0; // self-host patch: successful connect resets retries
       this.setState({
         state: "connected",
         overlayMsg: "",
@@ -390,11 +441,26 @@ export class App extends React.Component<AppProps, AppState> {
     socket.on("connect_error", (err: any) => {
       console.error(err);
       if (err.message === "Invalid namespace") {
-        this.setState({ overlayMsg: "Couldn't load this room." });
+        // self-host patch: auto-create numbered rooms and retry once
+        if (/^\/room[1-6]$/.test(roomId) && !this.roomRetryDone) {
+          this.roomRetryDone = true;
+          fetch(serverPath + "/createNumberedRoom", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ name: roomId }),
+          })
+            .then(() => {
+              this.socket?.disconnect();
+              this.join(roomId);
+            })
+            .catch(() => this.setState({ overlayMsg: "Couldn't load this room." }));
+          return;
+        }
+        this.retryJoin(roomId);
       } else if (err.message === "password") {
         this.setState({ isErrorAuth: true });
-      } else {
-        this.setState({ overlayMsg: err?.message ?? "An error occurred" });
+      } else if (!document.hidden) {
+        this.retryJoin(roomId);
       }
     });
     socket.on("disconnect", (reason) => {
@@ -492,6 +558,14 @@ export class App extends React.Component<AppProps, AppState> {
         },
         async () => {
           const leftVideo = this.HTMLInterface.getVideoEl();
+          // self-host patch: this element can be freshly (re)created when the render
+          // branch toggles — a new <video> starts at browser-default volume 1.0, so
+          // re-apply the room member's current volume on every media load
+          leftVideo.volume = this.state.volumePos * this.state.volumePos;
+          const iphoneAudio = document.getElementById("iPhoneAudio") as HTMLAudioElement;
+          if (iphoneAudio) {
+            iphoneAudio.volume = this.state.volumePos * this.state.volumePos;
+          }
 
           // Stop all players
           // Unless the user is sharing a file, because we play it in leftVideo and capture stream
@@ -963,6 +1037,8 @@ export class App extends React.Component<AppProps, AppState> {
           onReady: () => {
             console.log("yt onReady");
             this.YouTubeInterface = new YouTube(ytPlayer);
+            // self-host patch: default/remembered volume (YouTube uses 0-100)
+            this.YouTubeInterface.setVolume(this.state.volumePos * this.state.volumePos);
             this.setState({ loading: false });
             // We might have failed to play YT originally, ask for the current video again
             if (this.usingYoutube()) {
@@ -986,6 +1062,10 @@ export class App extends React.Component<AppProps, AppState> {
             }
             if (
               this.ytDebounce &&
+              // self-host patch: ignore player state changes while the tab is hidden.
+              // Mobile browsers auto-pause video when the app is backgrounded — that's
+              // not a user pause, and broadcasting it pauses the video for everyone.
+              !document.hidden &&
               ((e.data === window.YT?.PlayerState?.PLAYING &&
                 this.state.roomPaused) ||
                 (e.data === window.YT?.PlayerState?.PAUSED &&
@@ -1234,6 +1314,11 @@ export class App extends React.Component<AppProps, AppState> {
       this.socket.emit("CMD:joinScreenShare", {
         file: false,
         mediasoup: useMediaSoup,
+      });
+    } else {
+      // self-host patch: no confirm modal anymore — report unsupported browsers directly
+      this.setState({
+        errorMessage: "Screenshare requires Chrome or Edge on desktop.",
       });
     }
   };
@@ -1842,9 +1927,22 @@ export class App extends React.Component<AppProps, AppState> {
     this.refreshControls();
   };
 
-  localSetVolume = (volume: number) => {
-    this.Player().setVolume(volume);
-    this.refreshControls();
+  // self-host patch: perceptual volume — slider position² is the real amplitude,
+  // position remembered across reloads, default 50% (≈ quarter-power, sounds "half")
+  getSavedVolumePos(): number {
+    const raw = window.localStorage.getItem("watchpirate-volume");
+    const v = raw === null ? NaN : parseFloat(raw);
+    return isFinite(v) && v >= 0 && v <= 1 ? v : WP_VOLUME_DEFAULT; // self-host patch: shared constant
+  };
+
+  localSetVolume = (volumePos: number) => {
+    const clamped = Math.min(1, Math.max(0, Math.round(volumePos * 100) / 100));
+    window.localStorage.setItem("watchpirate-volume", String(clamped));
+    this.setState({ volumePos: clamped });
+    this.Player().setVolume(clamped * clamped);
+    // NOTE (self-host patch): no refreshControls() here — it remounts Controls,
+    // which kills an in-progress slider drag. The slider is controlled by
+    // state.volumePos now, so a remount isn't needed to update the display.
   };
 
   localSubtitleModal = () => {
@@ -1899,6 +1997,9 @@ export class App extends React.Component<AppProps, AppState> {
     // Otherwise just return the time
     return target;
   };
+
+  // self-host patch: handler reference so the visibilitychange listener can be removed
+  onVisibilityChange: () => void = () => {};
 
   onFullScreenChange = () => {
     this.setState({ fullScreen: Boolean(document.fullscreenElement) });
@@ -1964,8 +2065,18 @@ export class App extends React.Component<AppProps, AppState> {
     this.localSetMute(!this.Player().isMuted());
   };
 
-  roomSetMedia = (value: string) => {
+  // self-host patch: confirm before jumping the queue — if videos are queued and
+  // someone "plays now" something else, ask before skipping the queued videos
+  hostMedia = (value: string) => {
     this.socket.emit("CMD:host", value);
+  };
+
+  roomSetMedia = (value: string) => {
+    if (this.state.playlist.length > 0 && this.state.roomMedia !== value) {
+      this.setState({ pendingMedia: value });
+    } else {
+      this.hostMedia(value);
+    }
   };
 
   setConvertEnabled = (convertEnabled: boolean) => {
@@ -2046,6 +2157,18 @@ export class App extends React.Component<AppProps, AppState> {
         (index != null ? ` (file ${index})` : "")
       );
     }
+    if (input.includes("/archive/file?path=")) {
+      // self-host patch: Archive files show their filename instead of the full URL
+      try {
+        const path = new URL(input).searchParams.get("path") ?? "";
+        const filename = decodeURIComponent(path).split("/").pop();
+        if (filename) {
+          return filename;
+        }
+      } catch (e) {
+        // fall through
+      }
+    }
     if (input.includes("/proxy")) {
       const urlParsed = new URLSearchParams(input);
       const displayName = urlParsed.get("displayName");
@@ -2054,6 +2177,45 @@ export class App extends React.Component<AppProps, AppState> {
       }
     }
     return input;
+  };
+
+  // self-host patch: title for the top-bar now-playing label
+  titleMap: Record<string, string> = {}; // cache of resolved titles (url -> name)
+  getMediaTitle = (): string => {
+    const input = this.state.roomMedia;
+    if (!input) {
+      return "";
+    }
+    const entry = this.state.playlist.find((v) => v.url === input);
+    if (entry?.name && !entry.name.startsWith("http")) {
+      return entry.name;
+    }
+    // Direct-hosted YouTube links aren't in the playlist — resolve the title
+    // from the server (which has the YouTube API key), cached per URL.
+    if (input.includes("youtube.com") || input.includes("youtu.be")) {
+      const cached = this.titleMap[input];
+      if (cached !== undefined && cached !== "") {
+        return cached;
+      }
+      if (cached === undefined) {
+        this.titleMap[input] = ""; // pending marker, prevents refetch spam
+        fetch(serverPath + "/resolveTitle?url=" + encodeURIComponent(input))
+          .then((r) => (r.ok ? r.json() : null))
+          .then((data) => {
+            if (data?.name) {
+              this.titleMap[input] = data.name;
+              this.forceUpdate();
+            } else {
+              delete this.titleMap[input]; // allow retry later
+            }
+          })
+          .catch(() => {
+            delete this.titleMap[input];
+          });
+      }
+      return input; // show URL until the title resolves
+    }
+    return this.getMediaDisplayName(input);
   };
 
   setLoadingFalse = () => {
@@ -2117,6 +2279,7 @@ export class App extends React.Component<AppProps, AppState> {
         isLiveStream={this.state.isLiveStream}
         muted={this.Player().isMuted()}
         volume={this.Player().getVolume()}
+        volumePos={this.state.volumePos}
         subtitled={this.Player().isSubtitled()}
         currentTime={this.Player().getCurrentTime()}
         duration={this.getDuration()}
@@ -2159,18 +2322,6 @@ export class App extends React.Component<AppProps, AppState> {
             startVBrowser={this.startVBrowser}
           />
         )}
-        {this.state.isScreenShareModalOpen && (
-          <ScreenShareModal
-            closeModal={() => this.setState({ isScreenShareModalOpen: false })}
-            startScreenShare={this.startScreenShare}
-          />
-        )}
-        {this.state.isFileShareModalOpen && (
-          <FileShareModal
-            closeModal={() => this.setState({ isFileShareModalOpen: false })}
-            startFileShare={this.startFileShare}
-          />
-        )}
         {this.state.isSubtitleModalOpen && (
           <SubtitleModal
             closeModal={() => this.setState({ isSubtitleModalOpen: false })}
@@ -2189,6 +2340,57 @@ export class App extends React.Component<AppProps, AppState> {
           </Overlay>
         )}
         {this.state.overlayMsg && <ErrorModal error={this.state.overlayMsg} />}
+        {/* self-host patch: Archive modal */}
+        <ArchiveModal
+          opened={this.state.archiveOpen}
+          onClose={() => this.setState({ archiveOpen: false })}
+          setMedia={this.roomSetMedia}
+          playlistAdd={this.roomPlaylistAdd}
+        />
+        {/* self-host patch: confirm before jumping the shared queue */}
+        <Modal
+          opened={Boolean(this.state.pendingMedia)}
+          onClose={() => this.setState({ pendingMedia: undefined })}
+          title="Videos are already in the queue"
+          centered
+          size="auto"
+        >
+          <div style={{ maxWidth: 420 }}>
+            <MantineText size="sm">
+              There {this.state.playlist.length === 1 ? "is" : "are"} already{" "}
+              {this.state.playlist.length} {this.state.playlist.length === 1 ? "video" : "videos"} in the
+              queue. Confirm you want to play this video now and skip {"the"} queued{" "}
+              {this.state.playlist.length === 1 ? "video" : "videos"}?
+            </MantineText>
+            <div
+              style={{
+                display: "flex",
+                gap: "8px",
+                marginTop: "16px",
+                justifyContent: "flex-end",
+              }}
+            >
+              <Button
+                variant="default"
+                onClick={() => {
+                  this.roomPlaylistAdd(this.state.pendingMedia!);
+                  this.setState({ pendingMedia: undefined });
+                }}
+              >
+                Add to Queue
+              </Button>
+              <Button
+                color="red"
+                onClick={() => {
+                  this.hostMedia(this.state.pendingMedia!);
+                  this.setState({ pendingMedia: undefined });
+                }}
+              >
+                Play Now
+              </Button>
+            </div>
+          </div>
+        </Modal>
         {this.state.isErrorAuth && <PasswordModal roomId={this.state.roomId} />}
         <SettingsModal
           modalOpen={this.state.settingsModalOpen}
@@ -2219,7 +2421,7 @@ export class App extends React.Component<AppProps, AppState> {
         {this.state.errorMessage && (
           <Alert
             title="Error"
-            color="red"
+            color="blue" // self-host patch: gold (was red)
             style={{
               position: "fixed",
               bottom: "10px",
@@ -2264,12 +2466,13 @@ export class App extends React.Component<AppProps, AppState> {
             roomTitle={this.state.roomTitle}
             roomDescription={this.state.roomDescription}
             roomTitleColor={this.state.roomTitleColor}
+            mediaTitle={this.getMediaTitle()}
           />
         )}
         {
           <div
             className={styles.mobileStack}
-            style={{ margin: "0 8px", display: "flex", columnGap: "32px" }}
+            style={{ margin: "0 8px", display: "flex" }} // self-host patch: gap removed (it left a white strip when chat closed)
           >
             <div
               className={
@@ -2291,7 +2494,9 @@ export class App extends React.Component<AppProps, AppState> {
               >
                 {!this.state.fullScreen && (
                   <React.Fragment>
-                    <div className={styles.mobileStack}>
+                    {/* self-host patch: distribute the row across the full width as the
+                        column grows/shrinks with the chat (like the URL bar does) */}
+                    <div className={styles.mobileStack + " " + styles.urlRow}>
                       <ComboBox
                         roomSetMedia={this.roomSetMedia}
                         playlistAdd={this.roomPlaylistAdd}
@@ -2301,10 +2506,19 @@ export class App extends React.Component<AppProps, AppState> {
                         disabled={!this.haveLock()}
                       />
                     </div>
-                    <div className={styles.mobileStack}>
+                    {/* self-host patch: buttons flex-grow to fill the row (see .shareButton CSS) */}
+                    {/* self-host patch: THIS is the button row — buttons flex to fill the row */}
+                    <div
+                      className={styles.mobileStack + " " + styles.buttonsRow}
+                      style={{ width: "100%" }}
+                    >
+                      {/* self-host patch: New Room lives in this row on mobile (icon-only) */}
+                      <div className={styles.mobileOnly}>
+                        <NewRoomButton openNewTab={false} />
+                      </div>
                       {this.localStreamToPublish && (
                         <Button
-                          color="red"
+                          color="blue" // self-host patch: gold (was red)
                           onClick={this.stopPublishingLocalStream}
                           leftSection={<IconX />}
                         >
@@ -2316,36 +2530,16 @@ export class App extends React.Component<AppProps, AppState> {
                         !this.playingVBrowser() && (
                           <Button
                             className={styles.shareButton}
-                            color="blue"
+                            color="grey" // self-host patch: grey (was blue/gold)
                             disabled={!this.haveLock()}
-                            onClick={() => {
-                              this.setState({
-                                isScreenShareModalOpen: true,
-                              });
-                            }}
-                            leftSection={<IconScreenShare />}
+                            onClick={() => this.startScreenShare(false)} // self-host patch: start directly, no modal
+                            leftSection={isMobile() ? undefined : <IconScreenShare />}
                           >
-                            Screenshare
+                            {isMobile() ? <IconScreenShare /> : "Screenshare"}
                           </Button>
                         )}
-                      {!this.localStreamToPublish &&
-                        !sharer &&
-                        !this.playingVBrowser() && (
-                          <Button
-                            className={styles.shareButton}
-                            disabled={!this.haveLock()}
-                            color="green"
-                            onClick={() => {
-                              this.setState({
-                                isVBrowserModalOpen: true,
-                              });
-                            }}
-                            leftSection={<IconBrowser />}
-                          >
-                            VBrowser
-                          </Button>
-                        )}
-                      {this.playingVBrowser() && (
+                        {/* self-host patch: VBrowser button removed (requires the hosted site's sign-in/VM infrastructure, unavailable here) */}
+                        {this.playingVBrowser() && (
                         <>
                           <Button
                             color="red"
@@ -2457,28 +2651,20 @@ export class App extends React.Component<AppProps, AppState> {
                         !this.playingVBrowser() && (
                           <Button
                             className={styles.shareButton}
-                            color="violet"
+                            color="grey" // self-host patch: grey (was violet/purple)
                             disabled={!this.haveLock()}
-                            onClick={() => {
-                              this.setState({
-                                isFileShareModalOpen: true,
-                              });
-                            }}
-                            leftSection={<IconFile />}
+                            // self-host patch: skip the confirm modal — open the file picker
+                            // directly; convert option follows the Transcode toggle
+                            onClick={() =>
+                              this.startFileShare(false, {
+                                convert: this.state.convertEnabled,
+                              })
+                            }
+                            leftSection={isMobile() ? undefined : <IconFile />}
                           >
-                            File
+                            {isMobile() ? <IconFile /> : "File"}
                           </Button>
                         )}
-                      {false && (
-                        <SearchComponent
-                          setMedia={this.roomSetMedia}
-                          playlistAdd={this.roomPlaylistAdd}
-                          type={"youtube"}
-                          setShowMultiSelect={this.setMultiSelectModal}
-                          setFileSelection={this.setFileSelection}
-                          disabled={!this.haveLock()}
-                        />
-                      )}
                       {Boolean(this.context.streamPath) && (
                         <SearchComponent
                           setMedia={this.roomSetMedia}
@@ -2489,17 +2675,29 @@ export class App extends React.Component<AppProps, AppState> {
                           disabled={!this.haveLock()}
                         />
                       )}
+                      {/* self-host patch: Archive button */}
+                      <Button
+                        color="grey"
+                        leftSection={isMobile() ? undefined : <IconArchive />}
+                        className={styles.shareButton}
+                        onClick={() => this.setState({ archiveOpen: true })}
+                        disabled={!this.haveLock()}
+                      >
+                        {isMobile() ? <IconArchive /> : "Archive"}
+                      </Button>
                       <Menu>
                         <Menu.Target>
                           <Button
                             color="grey"
-                            leftSection={<IconList />}
+                            leftSection={isMobile() ? undefined : <IconList />}
                             rightSection={
-                              <Badge circle>{playlist.length}</Badge>
+                              isMobile() ? undefined : (
+                                <Badge circle>{playlist.length}</Badge>
+                              )
                             }
                             className={styles.shareButton}
                           >
-                            Playlist
+                            {isMobile() ? <IconList /> : "Playlist"}
                           </Button>
                         </Menu.Target>
                         <Menu.Dropdown
@@ -2545,23 +2743,57 @@ export class App extends React.Component<AppProps, AppState> {
                         <Tooltip
                           multiline
                           w={280}
-                          refProp="rootRef"
-                          label="Use CPU/GPU to convert content before playback (only with links, use if video or audio doesn't play, or to choose between audio tracks)"
+                          // self-host patch: refProp="rootRef" removed — it was for the old Switch;
+                          // a Button attaches refs via the default ref prop, so the tooltip
+                          // could never detect the hover
+                          label="Converts video or audio your browser can't play, right on your device."
                         >
-                          <Switch
-                            label="Convert"
-                            checked={this.state.convertEnabled}
-                            onChange={(e) =>
-                              this.setConvertEnabled(e.currentTarget.checked)
+                          {/* self-host patch: was a Switch — converted to a toggle Button (grey = off, blue = on) */}
+                          <Button
+                            color={this.state.convertEnabled ? "blue" : "grey"}
+                            className={styles.shareButton}
+                            leftSection={isMobile() ? undefined : <IconCpu />}
+                            onClick={() =>
+                              this.setConvertEnabled(!this.state.convertEnabled)
                             }
                             style={{ flexShrink: 0, alignSelf: "center" }}
-                          />
+                          >
+                            {isMobile() ? <IconCpu /> : "Transcode"}
+                          </Button>
                         </Tooltip>
+                      )}
+                      {/* self-host patch: chat toggle — sits right of the URL box, left of the
+                          chat's username field, one spot for both open and closed states */}
+                      {!isMobile() && (
+                        <ActionIcon
+                          color="red"
+                          variant="default"
+                          size="36px" // self-host patch: match Button height in this row
+                          style={{ alignSelf: "center", flexShrink: 0, width: "36px", height: "36px" }}
+                          onClick={() => {
+                            const newVal = !this.state.showChatColumn;
+                            this.setState({ showChatColumn: newVal });
+                            window.localStorage.setItem(
+                              "watchparty-showchatcolumn",
+                              Number(newVal).toString(),
+                            );
+                          }}
+                          title="Toggle chat"
+                        >
+                          {this.state.showChatColumn ? (
+                            <IconChevronRight size={16} />
+                          ) : (
+                            <IconChevronLeft size={16} />
+                          )}
+                        </ActionIcon>
                       )}
                     </div>
                   </React.Fragment>
                 )}
-                <div style={{ flexGrow: 1, position: "relative" }}>
+                <div
+                  className={styles.playerRow}
+                  style={{ flexGrow: 1, position: "relative" }}
+                >
                   <div className={styles.playerContainer}>
                     {!this.state.isAutoPlayable && this.state.roomMedia && (
                       <Overlay className={styles.flexCenter}>
@@ -2569,7 +2801,9 @@ export class App extends React.Component<AppProps, AppState> {
                           onClick={() => {
                             this.setState({ isAutoPlayable: true });
                             this.localSetMute(false);
-                            this.localSetVolume(1);
+                            // self-host patch: unmute at the user's remembered volume
+                            // (was localSetVolume(1) — maxed everyone out on join/refresh)
+                            this.localSetVolume(this.state.volumePos);
                           }}
                           leftSection={<IconVolume />}
                           size="xl"
@@ -2602,17 +2836,39 @@ export class App extends React.Component<AppProps, AppState> {
                             </div>
                           )}
                           {!this.state.loading && !this.state.roomMedia && (
-                            <Alert
-                              color="yellow"
-                              title="You're not watching anything!"
-                            >
-                              Pick something to watch above.
+                            // self-host patch: themed box + logo between the messages (was yellow Alert)
+                            <Alert color="blue" style={{ maxWidth: 480 }}>
+                              <div
+                                style={{
+                                  display: "flex",
+                                  flexDirection: "column",
+                                  alignItems: "center",
+                                  gap: "8px",
+                                  textAlign: "center",
+                                }}
+                              >
+                                <MantineText fw={700}>
+                                  You're not watching anything!
+                                </MantineText>
+                                <img
+                                  src="/logo192.png"
+                                  alt=""
+                                  style={{
+                                    width: 64,
+                                    height: 64,
+                                    borderRadius: "50%",
+                                  }}
+                                />
+                                <MantineText size="sm">
+                                  Pick something to watch above.
+                                </MantineText>
+                              </div>
                             </Alert>
                           )}
                           {!this.state.loading &&
                             this.state.nonPlayableMedia && (
                               <Alert
-                                color="red"
+                                color="blue" // self-host patch: gold (was red)
                                 title="It doesn't look like this is a media file!"
                               >
                                 Maybe you meant to launch a VBrowser if you're
@@ -2634,7 +2890,7 @@ export class App extends React.Component<AppProps, AppState> {
                       allowFullScreen
                       frameBorder="0"
                       allow="autoplay; encrypted-media"
-                      src="https://www.youtube.com/embed/?enablejsapi=1&controls=0&rel=0"
+                      src="https://www.youtube.com/embed/?enablejsapi=1&controls=0&rel=0&cc_load_policy=0" // self-host patch: captions off by default
                     />
                     {this.playingVBrowser() &&
                     this.getVBrowserPass() &&
@@ -2699,30 +2955,13 @@ this.state.convertProgress !== undefined && (this.state.convertProgress * 100).t
                         ].filter(Boolean).join(" - ")}
                     </div>
                   </div>
+                  {/* self-host patch: controls moved INSIDE playerRow so they anchor to
+                      the video's bottom edge (nearest positioned ancestor) on desktop AND mobile */}
+                  {this.state.roomMedia && controls}
                 </div>
-                {this.state.roomMedia && controls}
-                {!isMobile() && (
-                  <div className={styles.expandButton}>
-                    <ActionIcon
-                      onClick={() => {
-                        const newVal = !this.state.showChatColumn;
-                        this.setState({
-                          showChatColumn: newVal,
-                        });
-                        window.localStorage.setItem(
-                          "watchparty-showchatcolumn",
-                          Number(newVal).toString(),
-                        );
-                      }}
-                    >
-                      {this.state.showChatColumn ? (
-                        <IconChevronRight size={16} />
-                      ) : (
-                        <IconChevronLeft size={16} />
-                      )}
-                    </ActionIcon>
-                  </div>
-                )}
+                {/* self-host patch: chat toggle arrow moved into the top button row
+                    (right of URL box, left of the chat's username field) — single
+                    consistent location for both open and closed states */}
               </div>
             </div>
             <div
@@ -2731,6 +2970,7 @@ this.state.convertProgress !== undefined && (this.state.convertProgress * 100).t
                 flexDirection: "column",
                 position: "relative",
                 width: this.state.showChatColumn ? 400 : 0,
+                marginLeft: 0, // self-host patch: no spacing — chat sits flush against the player
                 maxWidth: 400,
                 overflow: "hidden",
                 gap: "4px",
@@ -2770,6 +3010,8 @@ this.state.convertProgress !== undefined && (this.state.convertProgress * 100).t
                     </Button>
                   }
                 />
+                {/* self-host patch: theme selector left of the invite button */}
+                <ThemeButton />
                 <InviteButton />
               </div>
               <div style={{ display: "flex", gap: "4px" }}>
@@ -2788,17 +3030,7 @@ this.state.convertProgress !== undefined && (this.state.convertProgress * 100).t
                 >
                   People
                 </Button>
-                <Button
-                  color="grey"
-                  title="Settings"
-                  fullWidth
-                  onClick={() => {
-                    this.setSettingsModalOpen(true);
-                  }}
-                  leftSection={<IconSettings />}
-                >
-                  Settings
-                </Button>
+                {/* self-host patch: Settings button removed (room settings don't persist without a database) */}
               </div>
               {this.state.state === "connected" && (
                 <div

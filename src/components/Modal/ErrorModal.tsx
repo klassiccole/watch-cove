@@ -1,7 +1,9 @@
 import React from "react";
 import { Modal, Button } from "@mantine/core";
-import { IconHome, IconRefresh } from "@tabler/icons-react";
+import { IconRefresh } from "@tabler/icons-react";
 
+// self-host patch: "Go to home" button removed (only retry), and the buttons
+// use the theme's primary accent color (color="blue" = primary palette)
 export const ErrorModal = ({ error }: { error: string }) => {
   return (
     <Modal opened onClose={() => {}} title={error} centered>
@@ -15,21 +17,13 @@ export const ErrorModal = ({ error }: { error: string }) => {
       >
         <Button
           size="xl"
+          color="blue"
           onClick={() => {
             window.location.reload();
           }}
           leftSection={<IconRefresh />}
         >
           Try again
-        </Button>
-        <Button
-          size="xl"
-          onClick={() => {
-            window.location.href = "/";
-          }}
-          leftSection={<IconHome />}
-        >
-          Go to home
         </Button>
       </div>
     </Modal>

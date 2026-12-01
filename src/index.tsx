@@ -3,10 +3,10 @@ import "./index.css";
 
 import React, { lazy, Suspense } from "react";
 import { createRoot } from "react-dom/client";
-import { BrowserRouter, Route } from "react-router-dom";
+import { BrowserRouter, Route, Redirect } from "react-router-dom";
 
 import { App } from "./components/App/App";
-import { Home } from "./components/Home/Home";
+// self-host patch: Home import removed (landing page replaced by room1 redirect)
 import { Privacy, Terms, FAQ } from "./components/Pages/Pages";
 import { TopBar } from "./components/TopBar/TopBar";
 import { Footer } from "./components/Footer/Footer";
@@ -17,12 +17,8 @@ import { Create } from "./components/Create/Create";
 import { Discord } from "./components/Discord/Discord";
 import config from "./config";
 import { DEFAULT_STATE, MetadataContext } from "./MetadataContext";
-import { createTheme, MantineProvider } from "@mantine/core";
+import { WpThemeProvider } from "./utils/themes"; // self-host patch: selectable palettes
 
-const theme = createTheme({
-  /** Your theme override here */
-  white: softWhite,
-});
 
 const Debug = lazy(() => import("./components/Debug/Debug"));
 
@@ -67,20 +63,14 @@ class WatchParty extends React.Component {
   render() {
     return (
       // <React.StrictMode>
-      <MantineProvider theme={theme} forceColorScheme="dark">
-        <MetadataContext.Provider value={this.state}>
+      <MetadataContext.Provider value={this.state}>
           <BrowserRouter>
             <Route
               path="/"
               exact
               render={(props) => {
-                return (
-                  <React.Fragment>
-                    <TopBar hideNewRoom />
-                    <Home />
-                    <Footer />
-                  </React.Fragment>
-                );
+                // self-host patch: skip landing page, go straight to room1
+                return <Redirect to="/watch/room1" />;
               }}
             />
             <Route
@@ -131,11 +121,15 @@ class WatchParty extends React.Component {
             </Route>
           </BrowserRouter>
         </MetadataContext.Provider>
-      </MantineProvider>
       // </React.StrictMode>
     );
   }
 }
 const container = document.getElementById("root");
 const root = createRoot(container!);
-root.render(<WatchParty />);
+root.render(
+  // self-host patch: theme provider wraps the app (palettes selectable live)
+  <WpThemeProvider>
+    <WatchParty />
+  </WpThemeProvider>
+);

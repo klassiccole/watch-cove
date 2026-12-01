@@ -4,9 +4,12 @@ import {
   Avatar,
   Button,
   HoverCard,
+  Loader,
+  Text,
   TextInput,
 } from "@mantine/core";
-// import data from '@emoji-mart/data';
+import { IconGif } from "@tabler/icons-react"; // self-host patch: GIF search button
+import data from "@emoji-mart/data"; // self-host patch: bundle the full emoji set locally (no CDN)
 import Picker from "@emoji-mart/react";
 import { init } from "emoji-mart";
 // import onClickOutside from 'react-onclickoutside';
@@ -16,11 +19,13 @@ import { SecureLink } from "react-secure-link";
 import styles from "./Chat.module.css";
 
 import {
+  debounce,
   formatTimestamp,
   getColorForStringHex,
   getDefaultPicture,
   getOrCreateClientId,
   isEmojiString,
+  serverPath,
 } from "../../utils/utils";
 import { UserMenu } from "../UserMenu/UserMenu";
 import { Socket } from "socket.io-client";
@@ -59,6 +64,10 @@ export class Chat extends React.Component<ChatProps> {
       | undefined,
     isNearBottom: true,
     isPickerOpen: false,
+    isGifOpen: false, // self-host patch: GIF search panel
+    gifQuery: "",
+    gifResults: [] as { url: string; preview: string; title: string }[],
+    gifLoading: false,
     reactionMenu: {
       isOpen: false,
       selectedMsgId: "",
@@ -73,7 +82,7 @@ export class Chat extends React.Component<ChatProps> {
   async componentDidMount() {
     this.scrollToBottom();
     this.messagesRef.current?.addEventListener("scroll", this.onScroll);
-    init({});
+    init({ data }); // self-host patch: full emoji collection from local bundle
   }
 
   componentDidUpdate(prevProps: ChatProps) {
@@ -236,6 +245,46 @@ export class Chat extends React.Component<ChatProps> {
     this.setState({ chatMsg: this.state.chatMsg + emoji.native });
   };
 
+  // ─── WP: GIF search + send (Tenor/Giphy via server proxy) ───
+  fetchGifs = async (query: string) => {
+    this.setState({ gifLoading: true });
+    try {
+      const resp = await fetch(
+        serverPath + "/giphy/search?q=" + encodeURIComponent(query),
+      );
+      if (!resp.ok) {
+        this.setState({ gifLoading: false, gifResults: [] });
+        return;
+      }
+      const data = await resp.json();
+      this.setState({ gifLoading: false, gifResults: data.results ?? [] });
+    } catch (e) {
+      this.setState({ gifLoading: false, gifResults: [] });
+    }
+  };
+
+  debouncedFetchGifs = debounce((value: string) => {
+    this.fetchGifs(value);
+  }, 400);
+
+  setGifQuery = (value: string) => {
+    this.setState({ gifQuery: value });
+    this.debouncedFetchGifs(value);
+  };
+
+  sendGif = (url: string) => {
+    this.setState({ isGifOpen: false, gifQuery: "", gifResults: [] });
+    if (this.state.replyTo?.id && this.state.replyTo.timestamp) {
+      this.props.socket.emit("CMD:chatV2", {
+        msg: url,
+        replyToId: this.state.replyTo.id,
+        replyToTimestamp: this.state.replyTo.timestamp,
+      });
+    } else {
+      this.props.socket.emit("CMD:chat", url);
+    }
+  };
+
   render() {
     return (
       <div
@@ -304,6 +353,62 @@ export class Chat extends React.Component<ChatProps> {
               onEmojiSelect={this.addEmoji}
               onClickOutside={() => this.setState({ isPickerOpen: false })}
             />
+          </div>
+        )}
+        {/* self-host patch: GIF search panel */}
+        {this.state.isGifOpen && (
+          <div
+            style={{
+              position: "absolute",
+              bottom: "60px",
+              right: 0,
+              width: 380,
+              maxHeight: 360,
+              background: "#1a1a1a",
+              border: "1px solid #333",
+              borderRadius: 8,
+              padding: 8,
+              zIndex: 100,
+              display: "flex",
+              flexDirection: "column",
+              gap: 8,
+            }}
+          >
+            <TextInput
+              placeholder="Search GIFs..."
+              value={this.state.gifQuery}
+              onChange={(e: any) => this.setGifQuery(e.currentTarget.value)}
+              data-autofocus
+            />
+            <div
+              style={{
+                overflowY: "auto",
+                display: "flex",
+                flexWrap: "wrap",
+                gap: 4,
+                alignContent: "flex-start",
+              }}
+            >
+              {this.state.gifLoading && <Loader size="sm" />}
+              {!this.state.gifLoading &&
+                this.state.gifResults.length === 0 &&
+                this.state.gifQuery && <Text size="sm" c="dimmed">No GIFs found</Text>}
+              {!this.state.gifLoading &&
+                this.state.gifResults.map((gif) => (
+                  <img
+                    key={gif.url}
+                    src={gif.preview}
+                    alt={gif.title}
+                    title={gif.title}
+                    onClick={() => this.sendGif(gif.url)}
+                    style={{
+                      width: "110px",
+                      borderRadius: 4,
+                      cursor: "pointer",
+                    }}
+                  />
+                ))}
+            </div>
           </div>
         )}
         <CSSTransition
@@ -382,6 +487,7 @@ export class Chat extends React.Component<ChatProps> {
         )}
         <TextInput
           ref={this.chatInputRef}
+          rightSectionWidth={76} // self-host patch: fit BOTH the GIF and emoji buttons
           style={{ marginTop: "10px" }}
           onKeyDown={(e: any) => e.key === "Enter" && this.sendChatMsg()}
           onChange={this.updateChatMsg}
@@ -394,18 +500,35 @@ export class Chat extends React.Component<ChatProps> {
               : "Enter a message..."
           }
           rightSection={
-            <ActionIcon
-              onClick={() => {
-                // Add a delay to prevent the click from triggering onClickOutside
-                const curr = this.state.isPickerOpen;
-                setTimeout(() => this.setState({ isPickerOpen: !curr }), 100);
-              }}
-              disabled={this.props.isChatDisabled}
-            >
-              <span role="img" aria-label="Emoji">
-                😀
-              </span>
-            </ActionIcon>
+            <div style={{ display: "flex", gap: "4px" }}>
+              {/* self-host patch: GIF search button (left of emoji so it doesn't bleed off the edge) */}
+              <ActionIcon
+                color="red"
+                title="Search GIFs"
+                onClick={() => {
+                  const curr = this.state.isGifOpen;
+                  this.setState({ isGifOpen: !curr, isPickerOpen: false });
+                  if (!curr && this.state.gifResults.length === 0 && !this.state.gifLoading) {
+                    this.fetchGifs(this.state.gifQuery || "");
+                  }
+                }}
+                disabled={this.props.isChatDisabled}
+              >
+                <IconGif />
+              </ActionIcon>
+              <ActionIcon
+                onClick={() => {
+                  // Add a delay to prevent the click from triggering onClickOutside
+                  const curr = this.state.isPickerOpen;
+                  setTimeout(() => this.setState({ isPickerOpen: !curr }), 100);
+                }}
+                disabled={this.props.isChatDisabled}
+              >
+                <span role="img" aria-label="Emoji">
+                  😀
+                </span>
+              </ActionIcon>
+            </div>
           }
         >
           {/* <Icon onClick={this.sendChatMsg} name="send" inverted circular link /> */}
@@ -539,7 +662,7 @@ const ChatMessage = ({
               isEmojiString(msg) ? styles.emoji : ""
             }`}
           >
-            {!cmd && msg}
+            {!cmd && !imageMsg && msg}
           </div>
         </Linkify>
         {imageMsg}

@@ -1,6 +1,11 @@
 import React, { useMemo, useState } from "react";
 import { Badge, Button, Menu, Progress, Slider } from "@mantine/core";
-import { formatTimestamp, softWhite } from "../../utils/utils";
+import {
+  formatTimestamp,
+  softWhite,
+  WP_SEEK_STEP,
+  WP_VOLUME_STEP,
+} from "../../utils/utils";
 import styles from "./Controls.module.css";
 import { MetadataContext } from "../../MetadataContext";
 import type { AudioTrackInfo } from "../../utils/clientTranscode";
@@ -25,6 +30,7 @@ interface ControlsProps {
   paused: boolean;
   muted: boolean;
   volume: number;
+  volumePos: number; // self-host patch
   subtitled: boolean;
   currentTime: number;
   disabled?: boolean;
@@ -54,12 +60,68 @@ interface ControlsProps {
   localSetAudioTrack?: (id: number) => void;
 }
 
+// ─── WP: non-passive wheel helper ─────────────────────────────────────────
+// Attaches a preventDefault wheel listener to a ref'd element. The handler is
+// kept in a ref so the listener never goes stale between renders.
+function useNonPassiveWheel(
+  ref: React.RefObject<HTMLDivElement | null>,
+  handler: (e: WheelEvent) => void,
+) {
+  const handlerRef = React.useRef(handler);
+  React.useEffect(() => {
+    handlerRef.current = handler;
+  });
+  React.useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const listener = (e: WheelEvent) => handlerRef.current(e);
+    el.addEventListener("wheel", listener, { passive: false });
+    return () => el.removeEventListener("wheel", listener);
+  }, [ref]);
+}
+
 export const Controls = (props: ControlsProps) => {
   const [hoverState, setHoverState] = useState({
     hoverTimestamp: 0,
     hoverPos: 0,
   });
   const [showTimestamp, setShowTimestamp] = useState(false);
+  // ─── WP: perceptual volume — slider position ≠ amplitude (position² applied in
+  // localSetVolume); position lives in App state so remounts never reset it ───
+  const volumeSliderRef = React.useRef<HTMLDivElement>(null);
+  const volumePosRef = React.useRef(props.volumePos);
+  // ─── WP: scroll the timeline = ±5s seek, synced to the whole room ───
+  const seekBarRef = React.useRef<HTMLDivElement>(null);
+  React.useEffect(() => {
+    volumePosRef.current = props.volumePos;
+  }, [props.volumePos]);
+  useNonPassiveWheel(volumeSliderRef, (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const next = Math.min(
+      1,
+      Math.max(0, volumePosRef.current + (e.deltaY < 0 ? WP_VOLUME_STEP : -WP_VOLUME_STEP)),
+    );
+    props.localSetVolume(next);
+  });
+  const currentTimeRef = React.useRef(props.currentTime);
+  React.useEffect(() => {
+    currentTimeRef.current = props.currentTime;
+  }, [props.currentTime]);
+  useNonPassiveWheel(seekBarRef, (e) => {
+    if (props.disabled || !Number.isFinite(props.duration)) {
+      return;
+    }
+    e.preventDefault();
+    e.stopPropagation();
+    // read the CURRENT playback time from a ref — a value captured in the closure
+    // would be stale (from whenever the effect last ran)
+    const target = Math.min(
+      Math.max(currentTimeRef.current + (e.deltaY < 0 ? WP_SEEK_STEP : -WP_SEEK_STEP), getStart()),
+      getEnd(),
+    );
+    props.roomSeek(target);
+  });
   const getEnd = () => props.duration;
   const getStart = () => 0;
   const getLength = () => getEnd() - getStart();
@@ -195,6 +257,7 @@ export const Controls = (props: ControlsProps) => {
         {formatTimestamp(getCurrent(), isLiveStream ? zeroTime : undefined)}
       </div>
       <Progress.Root
+        ref={seekBarRef as any}
         radius="0px"
         onClick={(e: any) => {
           if (!disabled) {
@@ -409,14 +472,14 @@ export const Controls = (props: ControlsProps) => {
           className={` ${styles.action}`}
         />
       )}
-      <div style={{ width: "100px" }}>
+      <div style={{ width: "100px" }} ref={volumeSliderRef}>
         <Slider
-          defaultValue={volume}
+          value={props.volumePos}
           disabled={muted}
           min={0}
           max={1}
           step={0.01}
-          onChangeEnd={(value: number) => {
+          onChange={(value: number) => {
             props.localSetVolume(value);
           }}
         />

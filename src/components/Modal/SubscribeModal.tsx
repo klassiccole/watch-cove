@@ -1,6 +1,5 @@
 import React from "react";
 import { Modal, Title, Table, Button } from "@mantine/core";
-import { SignInButton } from "../TopBar/TopBar";
 import config from "../../config";
 import { MetadataContext } from "../../MetadataContext";
 import { IconBrandStripeFilled, IconCheck } from "@tabler/icons-react";
@@ -158,7 +157,7 @@ export class SubscribeModal extends React.Component<{
             </Button>
           ) : (
             <div>
-              Please sign in to subscribe: <SignInButton />
+              Sign-in is not available on this server.
             </div>
           )}
         </div>

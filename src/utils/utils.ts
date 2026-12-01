@@ -6,6 +6,11 @@ import config from "../config";
 import { cyrb53 } from "./hash";
 import React from "react";
 
+// ─── WP: shared self-host constants (tune here) ───
+export const WP_VOLUME_DEFAULT = 0.5; // slider position on first join (perceptual: amplitude = pos²)
+export const WP_VOLUME_STEP = 0.05; // scroll-wheel volume step over the volume slider
+export const WP_SEEK_STEP = 5; // scroll-wheel seek step over the timeline (seconds)
+
 export function formatTimestamp(input: any, zeroTime?: number): string {
   if (
     input === null ||
@@ -171,8 +176,31 @@ export const debounce = (callback: Function, wait = 500) => {
   };
 };
 
+// self-host patch: custom avatars for specific usernames (served locally from /public/avatars)
+// add entries here to give a username its own chat/video-chat avatar.
+// Matching is forgiving: case-insensitive, ignores leading/trailing/extra spaces,
+// and also matches with all spaces removed ("Sack Right" == "sackright").
+const customAvatars: Record<string, string> = {
+  qube: "/avatars/qube.png",
+  "sack right": "/avatars/sack_right.png",
+  adviserwatts: "/avatars/adviserwatts.png",
+};
+
 export const getDefaultPicture = (name: string, background = "a0a0a0") => {
-  return `https://ui-avatars.com/api/?name=${name}&background=${background}&size=256&color=ffffff`;
+  // self-host patch: guard against undefined/missing names — during the join race a
+  // participant can exist in the roster before their name lands in nameMap, and an
+  // unguarded .toLowerCase() here crashed the whole React tree for every client
+  // (white screen for everyone until refresh)
+  if (!name) {
+    return `https://ui-avatars.com/api/?name=?&background=${background}&size=256&color=ffffff`;
+  }
+  const normalized = name.trim().replace(/\s+/g, " ").toLowerCase();
+  const noSpaces = normalized.replace(/ /g, "");
+  const custom = customAvatars[normalized] ?? customAvatars[noSpaces];
+  if (custom) {
+    return custom;
+  }
+  return `https://ui-avatars.com/api/?name=${encodeURIComponent(name)}&background=${background}&size=256&color=ffffff`;
 };
 
 export const isMobile = () => {
@@ -266,6 +294,35 @@ export async function getMediaPathResults(
       .map((line) => ({ url: line, name: line, duration: 0, type: "file" }));
   }
   return results.filter((res) => res.url);
+}
+
+// self-host patch: search the WatchPirate Archive for the URL-bar dropdown
+export async function getArchiveResults(
+  query: string,
+): Promise<SearchResult[]> {
+  try {
+    const response = await fetch(
+      serverPath + "/archive/search?q=" + encodeURIComponent(query),
+    );
+    if (!response.ok) {
+      return [];
+    }
+    const data = await response.json();
+    return (data.results ?? []).map(
+      (r: { path: string; name: string }): SearchResult => ({
+        name: r.name,
+        type: "file",
+        url:
+          window.location.origin +
+          "/archive/file?path=" +
+          encodeURIComponent(r.path),
+        img: "",
+        duration: 0,
+      }),
+    );
+  } catch (e) {
+    return [];
+  }
 }
 
 export async function getStreamPathResults(

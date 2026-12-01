@@ -13,7 +13,7 @@ export const InviteButton = () => {
       )}
       <ActionIcon
         size="36px"
-        color="green"
+        color="red" // self-host patch: crimson (was green)
         title="Invite friends"
         onClick={() => setInviteModalOpen(true)}
       >

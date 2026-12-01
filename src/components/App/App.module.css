@@ -49,15 +49,6 @@
   flex-shrink: 0;
 }
 
-.expandButton {
-  position: absolute;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  top: 50%;
-  right: -30px;
-}
-
 .fullHeightColumn {
   height: calc(100vh - 72px);
   transition: width ease-out 0.5s;
@@ -76,4 +67,37 @@
 
 .shareButton {
   min-width: 150px;
+  /* self-host patch: buttons grow equally to fill the row (no uneven gaps) */
+  flex: 1 1 0;
+}
+
+/* self-host patch: mobile layout helpers (desktop untouched — all rules inside the media query) */
+.mobileOnly {
+  display: none;
+}
+
+@media (max-width: 600px) {
+  .mobileOnly {
+    display: flex;
+  }
+  /* rows: buttons, URL bar, streaming controls, then video (top to bottom) */
+  .urlRow {
+    order: 2;
+  }
+  .buttonsRow {
+    order: 1;
+    flex-direction: row;
+    flex-wrap: nowrap;
+  }
+  .playerRow {
+    order: 4;
+  }
+  /* icon-only buttons */
+  .shareButton {
+    min-width: 0;
+  }
+  /* center logo + title */
+  .topBarRoot {
+    justify-content: center;
+  }
 }
