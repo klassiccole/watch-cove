@@ -352,7 +352,9 @@ export const TopBar = (props: {
           </React.Fragment>
         )}
         <Announce />
-        {/* self-host patch: centered now-playing title between logo and New Room button */}
+        {/* self-host patch: centered now-playing title between logo and New Room button;
+            horizontal padding is a hard boundary so the (marquee-clipped) title can
+            never visually touch the logo or the buttons, no matter how long it is */}
         <div
           style={{
             flex: 1,
@@ -360,6 +362,7 @@ export const TopBar = (props: {
             display: "flex",
             justifyContent: "center",
             alignItems: "center",
+            padding: "0 16px",
           }}
         >
           {!isMobile() && props.mediaTitle ? ( // self-host patch: now-playing title hidden on mobile

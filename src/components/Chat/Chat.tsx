@@ -25,6 +25,7 @@ import {
   getDefaultPicture,
   getOrCreateClientId,
   isEmojiString,
+  isMobile,
   serverPath,
 } from "../../utils/utils";
 import { UserMenu } from "../UserMenu/UserMenu";
@@ -170,24 +171,43 @@ export class Chat extends React.Component<ChatProps> {
   };
 
   onScroll = () => {
-    this.setState({ isNearBottom: this.isChatNearBottom() });
+    this.setState({ isNearBottom: this.isChatNearLatest() });
   };
 
-  isChatNearBottom = () => {
+  // self-host patch: on mobile the newest message is rendered first (top), so
+  // "latest" is the top of the scroll area instead of the bottom
+  isChatNearLatest = () => {
+    if (!this.messagesRef.current) {
+      return false;
+    }
+    if (isMobile()) {
+      return this.messagesRef.current.scrollTop < 50;
+    }
     return (
-      this.messagesRef.current &&
       this.messagesRef.current.scrollHeight -
         this.messagesRef.current.scrollTop -
         this.messagesRef.current.offsetHeight <
-        50
+      50
     );
   };
 
-  scrollToBottom = () => {
+  isChatNearBottom = () => {
+    return this.isChatNearLatest();
+  };
+
+  scrollToLatest = () => {
     if (this.messagesRef.current) {
-      this.messagesRef.current.scrollTop =
-        this.messagesRef.current.scrollHeight;
+      if (isMobile()) {
+        this.messagesRef.current.scrollTop = 0;
+      } else {
+        this.messagesRef.current.scrollTop =
+          this.messagesRef.current.scrollHeight;
+      }
     }
+  };
+
+  scrollToBottom = () => {
+    this.scrollToLatest();
   };
 
   formatMessage = (cmd: string, msg?: string): React.ReactNode | string => {
@@ -288,7 +308,7 @@ export class Chat extends React.Component<ChatProps> {
   render() {
     return (
       <div
-        className={this.props.className}
+        className={this.props.className + " " + styles.chatRoot} // self-host patch: chatRoot hook for mobile entry-on-top layout
         style={{
           display: this.props.hide ? "none" : "flex",
           flexDirection: "column",
@@ -306,7 +326,9 @@ export class Chat extends React.Component<ChatProps> {
           style={{ position: "relative" }}
         >
           <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
-            {this.props.chat.map((msg) => (
+            {/* self-host patch: mobile renders newest-first (top) — reverse the array */}
+            {(isMobile() ? [...this.props.chat].reverse() : this.props.chat).map(
+              (msg) => (
               <ChatMessage
                 key={msg.timestamp + msg.id}
                 className={
@@ -332,20 +354,24 @@ export class Chat extends React.Component<ChatProps> {
           {!this.state.isNearBottom && (
             <Button
               size="xs"
-              onClick={this.scrollToBottom}
+              onClick={this.scrollToLatest}
               style={{
                 position: "sticky",
-                bottom: 0,
+                // self-host patch: on mobile "latest" is the top of the list
+                ...(isMobile() ? { top: 0 } : { bottom: 0 }),
                 display: "block",
                 margin: "0 auto",
               }}
             >
-              Jump to bottom
+              {isMobile() ? "Jump to latest" : "Jump to bottom"}
             </Button>
           )}
         </div>
         {this.state.isPickerOpen && (
-          <div style={{ position: "absolute", bottom: "60px" }}>
+          <div
+            className={styles.floatingPanel} // self-host patch: mobile anchors this under the top input
+            style={{ position: "absolute", bottom: "60px" }}
+          >
             <Picker
               theme="dark"
               previewPosition="none"
@@ -358,6 +384,7 @@ export class Chat extends React.Component<ChatProps> {
         {/* self-host patch: GIF search panel */}
         {this.state.isGifOpen && (
           <div
+            className={styles.floatingPanel} // self-host patch: mobile anchors this under the top input
             style={{
               position: "absolute",
               bottom: "60px",
@@ -487,6 +514,7 @@ export class Chat extends React.Component<ChatProps> {
         )}
         <TextInput
           ref={this.chatInputRef}
+          className={styles.chatInput} // self-host patch: moves to the top on mobile
           rightSectionWidth={76} // self-host patch: fit BOTH the GIF and emoji buttons
           style={{ marginTop: "10px" }}
           onKeyDown={(e: any) => e.key === "Enter" && this.sendChatMsg()}

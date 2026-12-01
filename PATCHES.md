@@ -130,3 +130,21 @@ Dockerfile uses `npm install` instead of `npm ci` (do not "fix" this back).
 - Refresh after major changes: copy `~/watchparty/src` (excluding `.git`) + `docker-compose.yml`
 - Emergency source recovery: `sudo docker cp watchparty:/usr/src/src/components/<file>` —
   the container holds the source as of the last build
+
+### Mobile chat (top entry, newest-first)
+- Mobile only (≤600px; desktop untouched — all CSS rules inside the media query)
+- Chat entry box (with emoji + GIF buttons) moved to the top of the chat panel,
+  directly under the video; reply banner stays attached above the input
+- Message list rendered newest-first (`[...chat].reverse()` in `Chat.tsx`), so
+  incoming messages arrive at the top
+- Scroll logic flipped to match: "latest" = top (`scrollToLatest`, `isChatNearLatest`);
+  jump button reads "Jump to latest" and pins to the top
+- Emoji/GIF floating panels re-anchored just below the relocated input
+  (`.chatRoot` gets `position: relative` on mobile only)
+- Files: `src/components/Chat/{Chat.tsx,Chat.module.css}`
+
+### Now-playing title boundary
+- The centered marquee title area has 16px horizontal padding (hard boundary),
+  so a clipped title can never visually touch the logo, announcement, or the
+  New Room button regardless of title length
+- File: `src/components/TopBar/TopBar.tsx`

@@ -249,3 +249,21 @@
     animation: none;
   }
 }
+
+/* self-host patch: mobile — chat entry box sits at the top (under the video)
+   and the newest message is rendered first, so new chats arrive at the top.
+   Desktop layout untouched (all rules inside the media query). */
+@media (max-width: 600px) {
+  .chatRoot {
+    position: relative; /* anchor for the floating emoji/GIF panels */
+  }
+  .chatInput {
+    order: -1 !important;
+    margin-top: 0 !important;
+    margin-bottom: 10px !important;
+  }
+  .floatingPanel {
+    bottom: auto !important;
+    top: 52px !important; /* just below the entry box */
+  }
+}
