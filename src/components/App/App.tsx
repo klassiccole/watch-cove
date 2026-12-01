@@ -47,6 +47,7 @@ import { MultiStreamModal } from "../Modal/MultiStreamModal";
 import { ComboBox } from "../ComboBox/ComboBox";
 import { SearchComponent } from "../SearchComponent/SearchComponent";
 import { ThemeButton } from "../ThemeButton/ThemeButton"; // self-host patch: palette selector
+import { FeedbackButton } from "../FeedbackButton/FeedbackButton"; // self-host patch: "Found a problem?" report box
 import { NewRoomButton } from "../TopBar/TopBar"; // self-host patch: New Room joins the button row on mobile
 import { Controls } from "../Controls/Controls";
 import { VBrowserModal } from "../Modal/VBrowserModal";
@@ -3023,9 +3024,10 @@ this.state.convertProgress !== undefined && (this.state.convertProgress * 100).t
                     </Button>
                   }
                 />
-                {/* self-host patch: theme selector left of the invite button */}
-                <ThemeButton />
+                {/* self-host patch: invite first, then theme selector + report box */}
                 <InviteButton />
+                <ThemeButton />
+                <FeedbackButton />
               </div>
               <div style={{ display: "flex", gap: "4px" }}>
                 <Button

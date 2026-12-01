@@ -10,10 +10,12 @@ import { softWhite } from "./utils";
 
 export type WpTheme = { label: string; primary: string; secondary: string };
 
+// self-host patch: Emerald is the default palette (matches recollective, the
+// companion app); Ember and the others remain selectable
 export const WP_THEMES: Record<string, WpTheme> = {
+  emerald: { label: "Emerald", primary: "#34D399", secondary: "#0F766E" },
   ember: { label: "Ember", primary: "#FF8A3D", secondary: "#B3261E" },
   ocean: { label: "Ocean", primary: "#22D3EE", secondary: "#1D4ED8" },
-  emerald: { label: "Emerald", primary: "#34D399", secondary: "#0F766E" },
   violet: { label: "Violet", primary: "#A78BFA", secondary: "#C026D3" },
   slate: { label: "Slate", primary: "#CBD5E1", secondary: "#64748B" },
 };
@@ -22,7 +24,7 @@ const STORAGE_KEY = "watchpirate-theme";
 
 export const getSavedThemeName = (): string => {
   const raw = window.localStorage.getItem(STORAGE_KEY) ?? "";
-  return WP_THEMES[raw] ? raw : "ember";
+  return WP_THEMES[raw] ? raw : "emerald";
 };
 
 export const setSavedThemeName = (name: string) => {

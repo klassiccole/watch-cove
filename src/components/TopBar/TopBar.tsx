@@ -83,7 +83,7 @@ export const NewRoomButton = (props: {
   const context = useContext(MetadataContext);
   // self-host patch: wordmark follows the selected palette
   const { themeName } = useWpTheme();
-  const palette = WP_THEMES[themeName] ?? WP_THEMES.ember;
+  const palette = WP_THEMES[themeName] ?? WP_THEMES.emerald;
   const onClick = useCallback(async () => {
     await createRoom(context.user, props.openNewTab);
   }, [context.user, props.openNewTab]);
@@ -204,7 +204,7 @@ export const TopBar = (props: {
   const context = useContext(MetadataContext);
   // self-host patch: wordmark follows the selected palette
   const { themeName } = useWpTheme();
-  const palette = WP_THEMES[themeName] ?? WP_THEMES.ember;
+  const palette = WP_THEMES[themeName] ?? WP_THEMES.emerald;
   const subscribeButton = <SubscribeButton />;
   // ─── WP: now-playing title (center, marquee when overlong; desktop only) ───
   const titleWrapRef = useRef<HTMLDivElement>(null);

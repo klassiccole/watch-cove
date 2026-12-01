@@ -34,7 +34,7 @@ Dockerfile uses `npm install` instead of `npm ci` (do not "fix" this back).
 | `GIPHY_API_KEY` | docker-compose.yml | GIF search; server-side only |
 | `YOUTUBE_API_KEY` | docker-compose.yml | required for YouTube search + title resolution |
 | `ARCHIVE_DIR` | docker-compose.yml | defaults `/archive` (mount: `/mnt/Omega/VIDEO/MOVIES:/archive:ro`) |
-| Color palettes | `src/utils/themes.tsx` | 6 palettes, default **Ember**; constants in `utils.ts` (`WP_VOLUME_DEFAULT`, `WP_VOLUME_STEP`, `WP_SEEK_STEP`) |
+| Color palettes | `src/utils/themes.tsx` | 5 palettes, default **Emerald** (matches recollective, the companion app); constants in `utils.ts` (`WP_VOLUME_DEFAULT`, `WP_VOLUME_STEP`, `WP_SEEK_STEP`) |
 | Numbered rooms cap | `server/server.ts` | `MAX_NUMBERED_ROOMS = 6` |
 | Custom avatars | `src/utils/utils.ts` | `customAvatars` map, images in `src/public/avatars/` |
 
@@ -88,8 +88,8 @@ Dockerfile uses `npm install` instead of `npm ci` (do not "fix" this back).
   palette secondary; follows the selected theme)
 
 ### Link previews + icons
-- `public/og.png` — 1200×630 link-preview image (film-reel logo on solid Ember gold,
-  WATCHCOVE wordmark below); regenerate: `magick -size 1200x630 xc:'#FF8A3D' \
+- `public/og.png` — 1200×630 link-preview image (film-reel logo on solid Emerald
+  green, WATCHCOVE wordmark below); regenerate: `magick -size 1200x630 xc:'#34D399' \
   ( favicon_circle.png -resize 420x420 ) -gravity center -geometry +0-40 -composite \
   ( -background none -fill '#1B1917' -font DejaVu-Sans-Bold -pointsize 72 label:WATCHCOVE \
   -gravity center -geometry +0+215 -composite og.png` (run in `public/`)
@@ -104,6 +104,20 @@ Dockerfile uses `npm install` instead of `npm ci` (do not "fix" this back).
 - Header spacing; mobile: icon-only centered buttons, rows reordered above the URL bar
   via CSS `order`, pinch-zoom disabled, now-playing title desktop-only (marquee when long)
 - Custom avatars per username (see config table)
+
+### Feedback ("Found a problem?" → GitHub issues)
+- Square bug-report ActionIcon (36px) between the theme and invite buttons
+  (`src/components/FeedbackButton/`)
+- Modal mirrors recollective's "Found a problem?" box: category pills
+  (Bug / Something looks wrong / Feature idea), short summary, details,
+  optional diagnostics (page, viewport, user agent, theme); panel/chip box
+  styling follows recollective's design, accents from the active theme palette
+- Server `POST /feedback` (`server/server.ts`) files an issue (`[feedback] <category>: <title>`)
+  to `GITHUB_FEEDBACK_REPO` using `GITHUB_FEEDBACK_TOKEN` (fine-grained PAT,
+  Issues read/write on watch-cove only) — token stays server-side
+- Per-IP 30s rate limit; returns `{status:"filed", issue_number}`; no local
+  queue fallback (WatchCove has no DB — GitHub failure shows a retry error)
+- Env vars live in docker-compose (live + test), outside the repo, never committed
 
 ### Server (misc)
 - `/resolveTitle` — YouTube title for direct-hosted links
