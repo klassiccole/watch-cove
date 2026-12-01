@@ -317,17 +317,35 @@ export const TopBar = (props: {
                   alignItems: "center",
                 }}
               >
-                {/* self-host patch: wordmark simplified to just WATCH (was Watch/Pirate two-tone) */}
+                {/* self-host patch: wordmark WATCH + COVE (two-tone, palette-aware) */}
                 <div
                   style={{
-                    textTransform: "uppercase",
-                    fontWeight: 700,
-                    color: palette.primary, // follows the selected palette
-                    fontSize: "30px",
-                    lineHeight: "30px",
+                    display: "flex",
+                    alignItems: "baseline",
                   }}
                 >
-                  Watch
+                  <div
+                    style={{
+                      textTransform: "uppercase",
+                      fontWeight: 700,
+                      color: palette.primary, // follows the selected palette
+                      fontSize: "30px",
+                      lineHeight: "30px",
+                    }}
+                  >
+                    Watch
+                  </div>
+                  <div
+                    style={{
+                      textTransform: "uppercase",
+                      fontWeight: 700,
+                      color: palette.secondary, // secondary tone from the same palette
+                      fontSize: "30px",
+                      lineHeight: "30px",
+                    }}
+                  >
+                    Cove
+                  </div>
                 </div>
               </div>
             </a>

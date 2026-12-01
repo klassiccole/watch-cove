@@ -7,6 +7,10 @@ export class HTML implements Player {
     this.elId = elId;
   }
 
+  // self-host patch: whether the user explicitly turned captions on for the
+  // current video — auto-hide-on-load must never override an explicit choice
+  userEnabledCaptions = false;
+
   getVideoEl = (): HTMLMediaElement => {
     return document.getElementById(this.elId) as HTMLMediaElement;
   };
@@ -40,6 +44,23 @@ export class HTML implements Player {
   setSrcAndTime = async (src: string, time: number) => {
     const leftVideo = this.getVideoEl();
     if (leftVideo) {
+      // self-host patch: captions OFF by default — browsers can auto-enable
+      // caption tracks (embedded tracks, HLS) based on the browser's own captions
+      // preference. Hide anything it turns on when metadata arrives, unless the
+      // user explicitly enabled captions.
+      leftVideo.addEventListener(
+        "loadedmetadata",
+        () => {
+          if (!this.userEnabledCaptions) {
+            for (let i = 0; i < leftVideo.textTracks.length; i++) {
+              if (leftVideo.textTracks[i].mode === "showing") {
+                leftVideo.textTracks[i].mode = "hidden";
+              }
+            }
+          }
+        },
+        { once: true }
+      );
       leftVideo.currentTime = time;
       leftVideo.src = src;
     }
@@ -90,17 +111,18 @@ export class HTML implements Player {
   };
 
   setSubtitleMode = (mode?: TextTrackMode) => {
-    if (this.getVideoEl()) {
+    const leftVideo = this.getVideoEl();
+    if (leftVideo) {
+      const effective =
+        mode ??
+        (leftVideo.textTracks[0]?.mode === "hidden" ? "showing" : "hidden");
+      this.userEnabledCaptions = effective === "showing";
       for (
         let i = 0;
-        i < Math.min(this.getVideoEl().textTracks.length, 1);
+        i < Math.min(leftVideo.textTracks.length, 1);
         i++
       ) {
-        this.getVideoEl().textTracks[i].mode =
-          mode ??
-          (this.getVideoEl().textTracks[i].mode === "hidden"
-            ? "showing"
-            : "hidden");
+        leftVideo.textTracks[i].mode = effective;
       }
     }
   };

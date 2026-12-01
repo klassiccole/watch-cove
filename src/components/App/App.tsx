@@ -1046,6 +1046,19 @@ export class App extends React.Component<AppProps, AppState> {
               this.socket.emit("CMD:askHost");
             }
           },
+          // self-host patch: captions OFF by default — YouTube enables captions for
+          // VOD and live streams when the viewer's browser has a remembered captions
+          // preference, and cc_load_policy=0 doesn't override it. Force captions off
+          // whenever the captions module (re)loads (each new video / live stream).
+          onApiChange: () => {
+            try {
+              // @ts-expect-error setOption exists at runtime but isn't in the YT typings
+              // (same cast style as setSubtitleMode in YouTube.ts)
+              ytPlayer.setOption("captions", "track", {});
+            } catch (err) {
+              console.log("failed to force captions off", err);
+            }
+          },
           onStateChange: (e) => {
             if (
               this.usingYoutube() &&
