@@ -55,7 +55,11 @@ Dockerfile uses `npm install` instead of `npm ci` (do not "fix" this back).
   ≥50% of a filename promotes Archive results above YouTube
 
 ### Playback sync
-- Captions off by default (`cc_load_policy=0` for the YT embed; subtitle tracks load hidden)
+- Captions off by default: `cc_load_policy=0` on the YT embed; YT `onApiChange` handler
+  forces captions off whenever the captions module (re)loads (covers VOD and live streams
+  even when the browser has a remembered captions-on preference); HTML5 videos hide any
+  track the browser auto-enables on `loadedmetadata` unless the user explicitly turned
+  captions on (`userEnabledCaptions` flag in `HTML.ts`, set by `setSubtitleMode`)
 - Mobile backgrounding: player state changes while `document.hidden` are not broadcast;
   on return, `CMD:askHost` resyncs the returning viewer
 - Unmute overlay uses the remembered volume (was hard-coded max)
@@ -78,7 +82,23 @@ Dockerfile uses `npm install` instead of `npm ci` (do not "fix" this back).
   image-only messages hide the raw URL text
 
 ### Branding / UI
-- WatchPirate logo (rounded), favicon, tab title, WATCH/PIRATE wordmark (gold/crimson)
+- Project name: **WatchCove** (formerly WatchPirate); repo `klassiccole/watch-cove`
+- WatchPirate/WatchCove logo (rounded), favicon, tab title `WatchCove`
+- Top-bar wordmark: **WATCHCOVE** two-tone, no space (WATCH in palette primary, COVE in
+  palette secondary; follows the selected theme)
+
+### Link previews + icons
+- `public/og.png` — 1200×630 link-preview image (film-reel logo on solid Ember gold,
+  WATCHCOVE wordmark below); regenerate: `magick -size 1200x630 xc:'#FF8A3D' \
+  ( favicon_circle.png -resize 420x420 ) -gravity center -geometry +0-40 -composite \
+  ( -background none -fill '#1B1917' -font DejaVu-Sans-Bold -pointsize 72 label:WATCHCOVE \
+  -gravity center -geometry +0+215 -composite og.png` (run in `public/`)
+- `index.html` meta: `og:title/description/url/image` + `twitter:card` (summary_large_image)
+  with absolute URLs to `https://watch.coled.cc/og.png`; description text mirrors
+  "watch videos together…"; company meta replaced Gravitech with WatchCove
+- Full icon chain: `favicon.ico`, 192/512 PNG icons, `apple-touch-icon.png` (180),
+  `site.webmanifest` (name/icons/theme colors) — declared in `index.html`; iOS/Android
+  home-screen bookmarks and PWA installs show the WatchCove logo
 - Color scheme: logo palette — gold primary accent, crimson reserved accents
 - Removed: Discord/GitHub/Sign-in/Settings/VBrowser buttons, demo link suggestions
 - Header spacing; mobile: icon-only centered buttons, rows reordered above the URL bar

@@ -1,8 +1,12 @@
-# WatchParty
+# WatchCove
 
-![screenshot](https://github.com/howardchung/watchparty/raw/master/public/screenshot_full.png)
+A website for watching videos together — synchronized playback with live chat for
+YouTube, your own video files, streams, and more.
 
-A website for watching videos together.
+WatchCove is a self-hosted fork of [howardchung/watchparty](https://github.com/howardchung/watchparty)
+(MIT licensed; the upstream LICENSE is retained). The customizations — branding, themes,
+archive browser, join-retry hardening, and more — are inventoried in [PATCHES.md](PATCHES.md)
+and marked in-source with `self-host patch` comments (`grep -rn "self-host patch" src server`).
 
 ## Description
 
