@@ -8,6 +8,7 @@ import http from "node:http";
 import { Server } from "socket.io";
 import {
   searchYoutube,
+  searchYoutubePage, // self-host patch: paged search for the tile-grid results screen (issue #6)
   youtubePlaylist,
   fetchYoutubeVideo,
   getYoutubeVideoID, // self-host patch: resolveTitle endpoint
@@ -316,6 +317,29 @@ app.get("/youtube", async (req, res) => {
     }
   } else {
     res.status(500).json({ error: "query must be a string" });
+  }
+});
+
+// ─── WP: paged YouTube search for the tile-grid results screen ───
+// self-host patch (issue #6): returns { items, nextPageToken } so the client
+// grid can fetch the next page when the user scrolls near the bottom.
+app.get("/youtubeSearchPage", async (req, res) => {
+  const q = typeof req.query.q === "string" ? req.query.q : "";
+  if (!q) {
+    res.status(400).json({ error: "query must be a string" });
+    return;
+  }
+  const pageToken =
+    typeof req.query.pageToken === "string" ? req.query.pageToken : undefined;
+  const maxResults =
+    typeof req.query.maxResults === "string"
+      ? Number(req.query.maxResults)
+      : 50;
+  try {
+    redisCount("youtubeSearch");
+    res.json(await searchYoutubePage(q, pageToken, maxResults));
+  } catch {
+    res.status(500).json({ error: "youtube error" });
   }
 });
 

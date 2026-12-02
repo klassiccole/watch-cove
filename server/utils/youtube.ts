@@ -67,6 +67,28 @@ export const searchYoutube = async (
   return response?.data?.items?.map(mapYoutubeSearchResult) ?? [];
 };
 
+// ─── WP: paged YouTube search for the tile-grid results screen ───
+// self-host patch (issue #6): like searchYoutube but returns the API's
+// nextPageToken so the client can load more pages as the user scrolls.
+// The YouTube API caps search.list at 50 results per page.
+export const searchYoutubePage = async (
+  query: string,
+  pageToken?: string,
+  maxResults = 50,
+): Promise<{ items: PlaylistVideo[]; nextPageToken?: string }> => {
+  const response = await Youtube?.search.list({
+    part: ["snippet"],
+    type: ["video"],
+    maxResults: Math.min(Math.max(1, Math.floor(maxResults) || 50), 50),
+    q: query,
+    ...(pageToken ? { pageToken } : {}),
+  });
+  return {
+    items: response?.data?.items?.map(mapYoutubeSearchResult) ?? [],
+    nextPageToken: response?.data?.nextPageToken ?? undefined,
+  };
+};
+
 export const youtubePlaylist = async (
   playlistId: string,
 ): Promise<PlaylistVideo[]> => {

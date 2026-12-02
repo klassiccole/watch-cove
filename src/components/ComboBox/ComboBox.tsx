@@ -3,6 +3,7 @@ import {
   debounce,
   getArchiveResults, // self-host patch: mix Archive files into the dropdown
   getMediaPathResults,
+  getYouTubeResults, // self-host patch: scrolling search dropdown (YouTube results)
   isHttp,
   isMagnet,
   isYouTube,
@@ -10,7 +11,7 @@ import {
 import { examples } from "../../utils/examples";
 import ChatVideoCard from "../ChatVideoCard/ChatVideoCard";
 import { YouTubeGrid } from "../YouTubeGrid/YouTubeGrid"; // self-host patch: tile-grid results screen (issue #6) — opens via Enter on a text query
-import { IconLink, IconX } from "@tabler/icons-react";
+import { IconLink, IconSearch, IconX } from "@tabler/icons-react";
 import {
   ActionIcon,
   Autocomplete,
@@ -80,11 +81,27 @@ export class ComboBox extends React.Component<ComboBoxProps, ComboBoxState> {
         ];
       }
     } else {
-      // self-host patch (issue #6): text queries no longer list YouTube results in
-      // this dropdown — YouTube search is the tile-grid screen (Enter). The
-      // dropdown keeps its other job: quick access to Archive file matches while
-      // typing, so it's one consistent experience instead of two competing lists.
-      items = await getArchiveResults(query);
+      // self-host patch: scrolling search dropdown restored — YouTube results plus
+      // Archive file matches in one list (archive files whose name strongly matches
+      // the query rank above YouTube). The tile-grid screen (green search button /
+      // Enter) remains the deep-results view.
+      const [ytResults, archiveResults] = await Promise.all([
+        getYouTubeResults(query),
+        getArchiveResults(query),
+      ]);
+      const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+      const strongArchive = archiveResults.filter((r: SearchResult) => {
+        const name = (r.name || "").toLowerCase();
+        if (!name || words.length === 0) {
+          return false;
+        }
+        const covered = words.filter((w) => name.includes(w)).length;
+        return covered / words.length >= 0.5;
+      });
+      const restArchive = archiveResults.filter(
+        (r: SearchResult) => !strongArchive.includes(r),
+      );
+      items = [...strongArchive, ...ytResults, ...restArchive];
     }
     this.setState({
       loading: false,
@@ -130,6 +147,23 @@ export class ComboBox extends React.Component<ComboBoxProps, ComboBoxState> {
     };
     return (
       <>
+      {/* self-host patch: link icon (or loading spinner) sits to the left of the
+          green search button, which lives inside the URL bar's left section and
+          never disappears — the spinner takes the link icon's spot, not the button's */}
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          gap: 6,
+          flex: 1,
+          minWidth: 0,
+        }}
+      >
+        {this.state.loading ? (
+          <Loader size="sm" style={{ flexShrink: 0 }} />
+        ) : (
+          <IconLink style={{ flexShrink: 0, opacity: 0.7 }} size={20} />
+        )}
       <Autocomplete
         maxDropdownHeight={400}
         style={{ width: "100%" }}
@@ -187,7 +221,31 @@ export class ComboBox extends React.Component<ComboBoxProps, ComboBoxState> {
             <IconX />
           </ActionIcon>
         }
-        leftSection={this.state.loading ? <Loader size="sm" /> : <IconLink />}
+        leftSection={
+          // self-host patch: green square search button — opens the tile-grid
+          // results screen; themed primary so it follows the palette
+          <ActionIcon
+            color="blue"
+            variant="filled"
+            // self-host patch: keep the input focused when the button is pressed —
+            // otherwise mousedown blurs the field, onBlur wipes inputMedia, and
+            // the click handler reads an empty query (grid silently no-ops)
+            onMouseDown={(e: any) => e.preventDefault()}
+            onClick={(e: any) => {
+              e.stopPropagation();
+              const query = this.state.inputMedia ?? "";
+              if (query && (isHttp(query) || isMagnet(query))) {
+                this.setMediaAndClose(query); // URLs/magnets play directly
+              } else {
+                this.openGrid(); // text query (or empty) opens the tile-grid screen
+              }
+            }}
+            title="Search"
+            disabled={this.props.disabled}
+          >
+            <IconSearch />
+          </ActionIcon>
+        }
         placeholder="Enter video file URL, magnet link, YouTube link, or YouTube search term"
         value={
           this.state.inputMedia !== undefined
@@ -198,6 +256,7 @@ export class ComboBox extends React.Component<ComboBoxProps, ComboBoxState> {
         data={this.state.items.map((item) => item.url)}
         filter={({ options }) => options}
       />
+      </div>
       {/* self-host patch (issue #6): tile-grid results screen */}
       {this.state.gridQuery !== undefined && (
         <YouTubeGrid
