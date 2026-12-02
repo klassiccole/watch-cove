@@ -116,14 +116,15 @@ export const YouTubeGrid = (props: {
             display: "flex",
             flexDirection: "column",
             gap: 8,
-            width: "100%",
-            paddingRight: 8,
+            flex: 1,
+            minWidth: 0,
           }}
         >
-          <Text fw={600}>
+          <Text fw={600} truncate>
             {searchQuery ? "YouTube results — " + searchQuery : "Browse YouTube"}
           </Text>
           <TextInput
+            style={{ width: "100%" }}
             placeholder="Search YouTube…"
             value={searchInput}
             onChange={(e) => {
@@ -137,12 +138,18 @@ export const YouTubeGrid = (props: {
         </div>
       }
       styles={{
+        // keep the header's default flex layout (title flexes, ✕ stays top-right);
+        // just even out the padding so nothing sits flush against the edges.
+        // title needs flex:1 — by default it shrinks to its content, which kept
+        // the search box from stretching full-width
+        title: { flex: 1, minWidth: 0 },
+        header: { padding: "16px 16px 0" },
         content: {
           maxHeight: "85vh",
           display: "flex",
           flexDirection: "column",
         },
-        body: { overflowY: "auto" },
+        body: { overflowY: "auto", padding: "16px", minHeight: 0 },
       }}
     >
 
@@ -235,11 +242,14 @@ export const YouTubeGrid = (props: {
                     <IconPlus size={16} />
                   </ActionIcon>
                 </div>
+                {/* self-host patch: fixed 2-line block so every tile is the same
+                    height regardless of title length */}
                 <div
                   style={{
-                    padding: "6px 8px",
+                    padding: "6px 8px 0",
                     fontSize: 13,
                     lineHeight: "17px",
+                    height: "40px",
                     // clamp titles to two lines so tiles stay uniform
                     display: "-webkit-box",
                     WebkitLineClamp: 2,
@@ -251,7 +261,7 @@ export const YouTubeGrid = (props: {
                 </div>
                 <div
                   style={{
-                    padding: "0 8px 8px",
+                    padding: "2px 8px 8px",
                     fontSize: 11,
                     color: "var(--mantine-color-dimmed)",
                     whiteSpace: "nowrap",
