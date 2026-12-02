@@ -161,7 +161,7 @@ export class ComboBox extends React.Component<ComboBoxProps, ComboBoxState> {
       <ActionIcon
         color="blue"
         variant="filled"
-        size="42px" // self-host patch: match the URL bar's height
+        size="36px" // self-host patch: 36px is the page-wide uniform height (input, buttons, icons)
         title="Browse / search YouTube"
         disabled={this.props.disabled}
         onMouseDown={(e: any) => e.preventDefault()}
