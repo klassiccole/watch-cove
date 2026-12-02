@@ -106,24 +106,46 @@ export const YouTubeGrid = (props: {
       opened
       centered
       onClose={props.onClose}
-      title={searchQuery ? "YouTube results — " + searchQuery : "Browse YouTube"}
       size="min(95vw, 1200px)"
-      styles={{ content: { maxHeight: "85vh" } }}
+      // self-host patch: one scroll region only — the body scrolls; the search box
+      // lives in the header so it stays visible. Previously both the content AND
+      // the tile container scrolled (scroll-within-a-scroll).
+      title={
+        <div
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            gap: 8,
+            width: "100%",
+            paddingRight: 8,
+          }}
+        >
+          <Text fw={600}>
+            {searchQuery ? "YouTube results — " + searchQuery : "Browse YouTube"}
+          </Text>
+          <TextInput
+            placeholder="Search YouTube…"
+            value={searchInput}
+            onChange={(e) => {
+              const value = e.currentTarget.value;
+              setSearchInput(value);
+              debouncedSetSearch(value);
+            }}
+            leftSection={<IconSearch size={18} />}
+            autoFocus={!searchQuery}
+          />
+        </div>
+      }
+      styles={{
+        content: {
+          maxHeight: "85vh",
+          display: "flex",
+          flexDirection: "column",
+        },
+        body: { overflowY: "auto" },
+      }}
     >
-      {/* Built-in search: refine without leaving the grid, or start a search
-          when the window was opened empty */}
-      <TextInput
-        placeholder="Search YouTube…"
-        value={searchInput}
-        onChange={(e) => {
-          const value = e.currentTarget.value;
-          setSearchInput(value);
-          debouncedSetSearch(value);
-        }}
-        leftSection={<IconSearch size={18} />}
-        autoFocus={!searchQuery}
-        mb="sm"
-      />
+
       {loading ? (
         <div style={{ display: "flex", justifyContent: "center", padding: 40 }}>
           <Loader />
@@ -148,10 +170,10 @@ export const YouTubeGrid = (props: {
         <>
           {/* Responsive tile grid: thumbnails are lazy-loaded and async-decoded,
               so even a few hundred tiles don't block the main thread */}
+          {/* self-host patch: no overflow here — the modal body is the single
+              scroll region */}
           <div
             style={{
-              overflowY: "auto",
-              maxHeight: "calc(85vh - 160px)",
               display: "grid",
               gridTemplateColumns: "repeat(auto-fill, minmax(180px, 1fr))",
               gap: "12px",
