@@ -360,6 +360,11 @@ export async function getYouTubeResultsPage(
     params.set("pageToken", pageToken);
   }
   const response = await fetch(serverPath + "/youtubeSearchPage?" + params);
+  if (!response.ok) {
+    // self-host patch: a 5xx (transient Google API error / rate limit) must not
+    // be mistaken for "no results" on the client
+    throw new Error("youtube-search-failed");
+  }
   const data = await response.json();
   return {
     items: (data.items ?? []).map((d: any) => ({ ...d, type: "youtube" })),

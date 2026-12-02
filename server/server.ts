@@ -338,7 +338,9 @@ app.get("/youtubeSearchPage", async (req, res) => {
   try {
     redisCount("youtubeSearch");
     res.json(await searchYoutubePage(q, pageToken, maxResults));
-  } catch {
+  } catch (e) {
+    // self-host patch: actually log it — the silent catch hid real failures
+    console.error("youtubeSearchPage error:", e);
     res.status(500).json({ error: "youtube error" });
   }
 });

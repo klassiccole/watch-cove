@@ -54,6 +54,9 @@ export class ComboBox extends React.Component<ComboBoxProps, ComboBoxState> {
     this.setState({ loading: true });
     const query: string = value || "";
     let items = examples;
+    try {
+      // (body moved below so API failures degrade gracefully instead of an
+      // unhandled rejection leaving the dropdown stale)
     if (
       query === "" ||
       // Anything that doesn't pass this check we pass to YouTube as a search query
@@ -102,11 +105,15 @@ export class ComboBox extends React.Component<ComboBoxProps, ComboBoxState> {
         (r: SearchResult) => !strongArchive.includes(r),
       );
       items = [...strongArchive, ...ytResults, ...restArchive];
+      }
+    } catch (e) {
+      // self-host patch: YouTube API failure (daily quota / rate limit) — degrade
+      // gracefully instead of an unhandled rejection leaving a stale dropdown
+      console.warn("search failed:", e);
+      items = [];
+    } finally {
+      this.setState({ loading: false, items });
     }
-    this.setState({
-      loading: false,
-      items,
-    });
   };
 
   debouncedSearch = debounce(this.doSearch);

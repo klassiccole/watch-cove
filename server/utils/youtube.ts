@@ -55,16 +55,40 @@ export const mapYoutubePlaylistResult = (
   };
 };
 
+// self-host patch: search quota is finite (100 units per search, daily cap) and
+// we've hit rate-limit bursts in practice — repeat searches within the TTL are
+// served from a small in-memory cache instead of burning API units.
+const searchCache = new Map<string, { at: number; value: unknown }>();
+const SEARCH_CACHE_TTL = 10 * 60 * 1000; // 10 minutes
+const SEARCH_CACHE_MAX = 300; // entries
+const cachedSearch = async <T>(key: string, fn: () => Promise<T>): Promise<T> => {
+  const hit = searchCache.get(key);
+  if (hit && Date.now() - hit.at < SEARCH_CACHE_TTL) {
+    return hit.value as T;
+  }
+  const value = await fn(); // failures throw and are never cached
+  searchCache.set(key, { at: Date.now(), value });
+  if (searchCache.size > SEARCH_CACHE_MAX) {
+    const oldest = searchCache.keys().next().value;
+    if (oldest) {
+      searchCache.delete(oldest);
+    }
+  }
+  return value;
+};
+
 export const searchYoutube = async (
   query: string,
 ): Promise<PlaylistVideo[]> => {
-  const response = await Youtube?.search.list({
-    part: ["snippet"],
-    type: ["video"],
-    maxResults: 25,
-    q: query,
+  return cachedSearch("q:" + query, async () => {
+    const response = await Youtube?.search.list({
+      part: ["snippet"],
+      type: ["video"],
+      maxResults: 25,
+      q: query,
+    });
+    return response?.data?.items?.map(mapYoutubeSearchResult) ?? [];
   });
-  return response?.data?.items?.map(mapYoutubeSearchResult) ?? [];
 };
 
 // ─── WP: paged YouTube search for the tile-grid results screen ───
@@ -76,17 +100,22 @@ export const searchYoutubePage = async (
   pageToken?: string,
   maxResults = 50,
 ): Promise<{ items: PlaylistVideo[]; nextPageToken?: string }> => {
-  const response = await Youtube?.search.list({
-    part: ["snippet"],
-    type: ["video"],
-    maxResults: Math.min(Math.max(1, Math.floor(maxResults) || 50), 50),
-    q: query,
-    ...(pageToken ? { pageToken } : {}),
-  });
-  return {
-    items: response?.data?.items?.map(mapYoutubeSearchResult) ?? [],
-    nextPageToken: response?.data?.nextPageToken ?? undefined,
-  };
+  return cachedSearch(
+    `p:${query}:${pageToken ?? ""}:${maxResults}`,
+    async () => {
+      const response = await Youtube?.search.list({
+        part: ["snippet"],
+        type: ["video"],
+        maxResults: Math.min(Math.max(1, Math.floor(maxResults) || 50), 50),
+        q: query,
+        ...(pageToken ? { pageToken } : {}),
+      });
+      return {
+        items: response?.data?.items?.map(mapYoutubeSearchResult) ?? [],
+        nextPageToken: response?.data?.nextPageToken ?? undefined,
+      };
+    },
+  );
 };
 
 export const youtubePlaylist = async (

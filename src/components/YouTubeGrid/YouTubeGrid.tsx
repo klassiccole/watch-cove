@@ -5,7 +5,7 @@
 // thumbnails, and nothing fetched until the grid is opened. Has its own search
 // box, so it doubles as a browse window when opened without a query.
 import React, { useEffect, useRef, useState } from "react";
-import { ActionIcon, Loader, Modal, Text, TextInput } from "@mantine/core";
+import { ActionIcon, Button, Loader, Modal, Text, TextInput } from "@mantine/core";
 import { IconPlus, IconSearch, IconSearchOff } from "@tabler/icons-react";
 import { debounce, decodeEntities, getYouTubeResultsPage } from "../../utils/utils";
 // SearchResult is an ambient global type (global.d.ts)
@@ -23,6 +23,7 @@ export const YouTubeGrid = (props: {
   const [nextPageToken, setNextPageToken] = useState<string | undefined>();
   const [loading, setLoading] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [errored, setErrored] = useState(false);
   const sentinelRef = useRef<HTMLDivElement | null>(null);
   // Guards against firing another page request while one is already running
   const nextPageTokenRef = useRef<string | undefined>();
@@ -37,10 +38,12 @@ export const YouTubeGrid = (props: {
       setNextPageToken(undefined);
       nextPageTokenRef.current = undefined;
       setLoading(false);
+      setErrored(false);
       return;
     }
     const reqId = ++requestRef.current;
     setLoading(true);
+    setErrored(false);
     try {
       const page = await getYouTubeResultsPage(q);
       if (reqId !== requestRef.current) {
@@ -49,6 +52,12 @@ export const YouTubeGrid = (props: {
       setItems(page.items);
       setNextPageToken(page.nextPageToken);
       nextPageTokenRef.current = page.nextPageToken;
+    } catch (e) {
+      // self-host patch: transient API failure / rate limit — say so instead of
+      // claiming there are no results
+      if (reqId === requestRef.current) {
+        setErrored(true);
+      }
     } finally {
       if (reqId === requestRef.current) {
         setLoading(false);
@@ -169,9 +178,24 @@ export const YouTubeGrid = (props: {
           }}
         >
           <IconSearchOff size={32} />
-          <Text>
-            {searchQuery ? "No results" : "Type above to search YouTube"}
-          </Text>
+          {errored ? (
+            <>
+              <Text>
+                YouTube search is temporarily unavailable — try again in a moment.
+              </Text>
+              <Button
+                variant="default"
+                mt="xs"
+                onClick={() => runSearch(searchQuery)}
+              >
+                Try again
+              </Button>
+            </>
+          ) : (
+            <Text>
+              {searchQuery ? "No results" : "Type above to search YouTube"}
+            </Text>
+          )}
         </div>
       ) : (
         <>
