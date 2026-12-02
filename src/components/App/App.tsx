@@ -118,7 +118,6 @@ window.watchparty = {
 const clientId = getOrCreateClientId();
 
 interface AppProps {
-  vanity?: string;
   urlRoomId?: string;
 }
 
@@ -167,17 +166,9 @@ interface AppState {
   errorMessage: string;
   successMessage: string;
   warningMessage: string;
-  isChatDisabled: boolean;
   showChatColumn: boolean;
   showPeopleColumn: boolean;
   owner: string | undefined;
-  vanity: string | undefined;
-  password: string | undefined;
-  inviteLink: string;
-  roomTitle: string | undefined;
-  roomDescription: string | undefined;
-  roomTitleColor: string | undefined;
-  mediaPath: string | undefined;
   roomPlaybackRate: number;
   isLiveStream: boolean;
   settingsModalOpen: boolean;
@@ -235,7 +226,6 @@ export class App extends React.Component<AppProps, AppState> {
     errorMessage: "",
     successMessage: "",
     warningMessage: "",
-    isChatDisabled: false,
     showChatColumn: isMobile()
       ? true
       : Boolean(
@@ -250,13 +240,6 @@ export class App extends React.Component<AppProps, AppState> {
     //       ),
     //     ),
     owner: undefined,
-    vanity: undefined,
-    password: undefined,
-    inviteLink: "",
-    roomTitle: "",
-    roomDescription: "",
-    roomTitleColor: "",
-    mediaPath: undefined,
     roomPlaybackRate: 0,
     isLiveStream: false,
     settingsModalOpen: false,
@@ -333,23 +316,7 @@ export class App extends React.Component<AppProps, AppState> {
   }
 
   init = async () => {
-    let roomId = "/" + this.props.urlRoomId;
-    // if a vanity name, resolve the url to a room id
-    if (this.props.vanity) {
-      const resp = await fetch(
-        serverPath + "/resolveRoom/" + this.props.vanity,
-      );
-      if (!resp.ok) {
-        this.setState({ overlayMsg: "Couldn't load this room." });
-        return;
-      }
-      const data = await resp.json();
-      if (!data?.roomId) {
-        this.setState({ overlayMsg: "Couldn't load this room." });
-        return;
-      }
-      roomId = data.roomId;
-    }
+    const roomId = "/" + this.props.urlRoomId;
     this.setState({ roomId }, () => {
       this.join(roomId);
     });
@@ -914,7 +881,6 @@ export class App extends React.Component<AppProps, AppState> {
         }
       },
     );
-    socket.on("REC:getRoomState", this.handleRoomState);
     window.setInterval(() => {
       if (this.state.roomMedia) {
         const toSend = this.getRoomTSToSet(this.Player().getCurrentTime());
@@ -1018,52 +984,6 @@ export class App extends React.Component<AppProps, AppState> {
     };
   };
 
-  // Functions for managing room settings
-  getInviteLink = (vanity: string) => {
-    if (vanity) {
-      return `${window.location.origin}/r/${vanity}`;
-    }
-    return `${window.location.origin}/watch${this.state.roomId}`;
-  };
-
-  handleRoomState = (data: any) => {
-    this.setOwner(data.owner);
-    this.setVanity(data.vanity);
-    this.setPassword(data.password);
-    this.setInviteLink(this.getInviteLink(data.vanity));
-    this.setIsChatDisabled(data.isChatDisabled);
-    this.setRoomTitle(data.roomTitle);
-    this.setRoomDescription(data.roomDescription);
-    this.setRoomTitleColor(data.roomTitleColor);
-    this.setMediaPath(data.mediaPath);
-    window.history.replaceState("", "", this.getInviteLink(data.vanity));
-  };
-
-  setOwner = (owner: string) => {
-    this.setState({ owner });
-  };
-  setVanity = (vanity: string | undefined) => {
-    this.setState({ vanity });
-  };
-  setPassword = (password: string | undefined) => {
-    this.setState({ password });
-  };
-  setInviteLink = (inviteLink: string) => {
-    this.setState({ inviteLink });
-  };
-  setRoomTitle = (roomTitle: string | undefined) => {
-    this.setState({ roomTitle });
-  };
-  setRoomDescription = (roomDescription: string | undefined) => {
-    this.setState({ roomDescription });
-  };
-  setRoomTitleColor = (roomTitleColor: string | undefined) => {
-    this.setState({ roomTitleColor });
-  };
-  setMediaPath = (mediaPath: string | undefined) => {
-    this.setState({ mediaPath });
-  };
-
   setRoomLock = async (locked: boolean) => {
     this.socket.emit("CMD:lock", { locked });
   };
@@ -1073,12 +993,6 @@ export class App extends React.Component<AppProps, AppState> {
       return true;
     }
     return this.context.user?.uid === this.state.roomLock;
-  };
-
-  setIsChatDisabled = (val: boolean) => this.setState({ isChatDisabled: val });
-
-  clearChat = async () => {
-    this.socket.emit("CMD:deleteChatMessages", {});
   };
 
   showError = (message: string) => {
@@ -2294,26 +2208,6 @@ export class App extends React.Component<AppProps, AppState> {
           setModalOpen={this.setSettingsModalOpen}
           roomLock={this.state.roomLock}
           setRoomLock={this.setRoomLock}
-          socket={this.socket}
-          roomId={this.state.roomId}
-          isChatDisabled={this.state.isChatDisabled}
-          setIsChatDisabled={this.setIsChatDisabled}
-          owner={this.state.owner}
-          setOwner={this.setOwner}
-          vanity={this.state.vanity}
-          setVanity={this.setVanity}
-          inviteLink={this.state.inviteLink}
-          password={this.state.password}
-          setPassword={this.setPassword}
-          clearChat={this.clearChat}
-          roomTitle={this.state.roomTitle}
-          setRoomTitle={this.setRoomTitle}
-          roomDescription={this.state.roomDescription}
-          setRoomDescription={this.setRoomDescription}
-          roomTitleColor={this.state.roomTitleColor}
-          setRoomTitleColor={this.setRoomTitleColor}
-          mediaPath={this.state.mediaPath}
-          setMediaPath={this.setMediaPath}
         />
         {this.state.errorMessage && (
           <Alert
@@ -2360,9 +2254,6 @@ export class App extends React.Component<AppProps, AppState> {
         )}
         {!this.state.fullScreen && (
           <TopBar
-            roomTitle={this.state.roomTitle}
-            roomDescription={this.state.roomDescription}
-            roomTitleColor={this.state.roomTitleColor}
             mediaTitle={this.getMediaTitle()}
             hideNewRoom // self-host patch: New Room lives in the username row now (see NewRoomModalButton)
           />
@@ -2400,7 +2291,6 @@ export class App extends React.Component<AppProps, AppState> {
                         playlistAdd={this.roomPlaylistAdd}
                         roomMedia={this.state.roomMedia}
                         getMediaDisplayName={this.getMediaDisplayName}
-                        mediaPath={this.state.mediaPath}
                         disabled={!this.haveLock()}
                       />
                     </div>
@@ -2842,7 +2732,6 @@ this.state.convertProgress !== undefined && (this.state.convertProgress * 100).t
                 socket={this.socket}
                 scrollTimestamp={this.state.scrollTimestamp}
                 getMediaDisplayName={this.getMediaDisplayName}
-                isChatDisabled={this.state.isChatDisabled}
                 owner={this.state.owner}
                 ref={this.chatRef}
                 hide={!this.state.showChatColumn}

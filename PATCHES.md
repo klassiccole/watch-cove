@@ -143,6 +143,32 @@ Dockerfile uses `npm install` instead of `npm ci` (do not "fix" this back).
 - `/resolveTitle` — YouTube title for direct-hosted links
 - Socket transport `polling` fallback + relaxed ping timeouts (mobile join reliability)
 
+## Phase 2, step 1: postgres persistence deleted (2026-12-02)
+
+Rooms are ephemeral by design and the deployment never ran a database — every
+persisted path was already dead ("Database is not available" errors or
+silently-skipped branches). Deleted:
+
+- `server/utils/postgres.ts`, `pg`/`@types/pg` deps, `sql/` schema folder,
+  `DATABASE_URL` config, `.env.example` line
+- room.ts: `serialize`/`deserialize`/`saveRoom`, constructor `roomData` param,
+  socket-middleware password/capacity checks, `getRoomState`/`setRoomState`/
+  `setRoomOwner`, `validateOwner`, `isSub`, `isChatDisabled`, `creator`
+- server.ts: `io.engine.use` persisted-room loader, `/resolveRoom`, `/roomData`,
+  `saveRooms` interval → `unloadRooms` (still frees empty rooms from memory,
+  minus the no-op DB save)
+- config: `ROOM_CAPACITY`/`ROOM_CAPACITY_SUB`/`FREE_ROOM_LIMIT`/
+  `SUBSCRIBER_ROOM_LIMIT` (capacity was only enforced in the postgres branch)
+- client: Permanent Room admin settings (were `owner && user?.uid`-gated, never
+  rendered), `PermanentRoomModal`, `/r/:vanity` route + `vanity` prop +
+  `/resolveRoom` fetch, `REC:getRoomState` listener, dead state fields
+  (vanity/password/mediaPath/roomTitle/roomDescription/roomTitleColor/inviteLink/
+  isChatDisabled), ComboBox `mediaPath` + `getMediaPathResults`
+- `Lock Room` kept (server-side lock is the account-service seam; currently
+  honestly reports "requires login"). Kick/delete-chat-messages now run without
+  the (always-true without DB) owner check — same behavior as production today;
+  ownership returns with the account service.
+
 ## Phase 1.5: hosted-service feature removal (2026-12-02)
 
 Upstream features that only made sense for their hosted service are **deleted**, not

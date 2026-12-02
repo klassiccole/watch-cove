@@ -252,45 +252,6 @@ export const serverPath =
       : window.location.host
   }`;
 
-export async function getMediaPathResults(
-  mediaPath: string,
-  query: string,
-): Promise<SearchResult[]> {
-  let results: SearchResult[] = [];
-  // if (mediaPath.includes('s3.')) {
-  //   const response = await fetch(mediaPath);
-  //   // S3-style buckets return data in XML
-  //   const xml = await response.text();
-  //   const parser = new XMLParser();
-  //   const data = parser.parse(xml);
-  //   let filtered = data.ListBucketResult.Contents.filter(
-  //     // Exclude subdirectories
-  //     (file: any) => !file.Key.includes('/'),
-  //   );
-  //   results = filtered.map((file: any) => ({
-  //     url: mediaPath + '/' + file.Key,
-  //     name: mediaPath + '/' + file.Key,
-  //   }));
-  // } else
-  if (mediaPath.startsWith("https://www.youtube.com/playlist?list=")) {
-    // https://www.youtube.com/playlist?list=<playlist ID>
-    const playlistID = mediaPath.split(
-      "https://www.youtube.com/playlist?list=",
-    )[1];
-    const response = await fetch(serverPath + "/youtubePlaylist/" + playlistID);
-    results = await response.json();
-  } else {
-    // Assume it's a text list of URLs
-    const response = await fetch(mediaPath);
-    const text = await response.text();
-    results = text
-      .split("\n")
-      .map((line) => ({ url: line, name: line, duration: 0, type: "file" }));
-  }
-  return results.filter((res) => res.url);
-}
-
-// self-host patch: search the WatchCove Archive for the URL-bar dropdown
 export async function getArchiveResults(
   query: string,
 ): Promise<SearchResult[]> {

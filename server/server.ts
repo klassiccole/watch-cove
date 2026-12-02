@@ -1,6 +1,6 @@
 import config from "./config.ts";
 import fs from "node:fs";
-import express, { type Response } from "express";
+import express from "express";
 import compression from "compression";
 import cors from "cors";
 import https from "node:https";
@@ -16,7 +16,6 @@ import {
 import { Room } from "./room.ts";
 import { redis, redisCount } from "./utils/redis.ts";
 import path from "node:path";
-import { postgres } from "./utils/postgres.ts";
 import crypto from "node:crypto";
 import { gzipSync } from "node:zlib";
 import { resolveShard } from "./utils/resolveShard.ts";
@@ -67,53 +66,10 @@ const io = new Server(server, {
   pingInterval: 25000,
   pingTimeout: 60000,
 });
-io.engine.use(async (req: any, res: Response, next: () => void) => {
-  const roomId = req._query.roomId;
-  if (!roomId) {
-    return next();
-  }
-  try {
-    // Attempt to ensure the room being connected to is loaded in memory
-    // If it doesn't exist, we may fail later with "invalid namespace"
-    const shard = resolveShard(roomId);
-    const key = "/" + roomId;
-    // Check to make sure this shard should load this room
-    const isCorrectShard = !config.SHARD || shard === Number(config.SHARD);
-    if (isCorrectShard && !rooms.has(key)) {
-      // Get the room data from postgres
-      const persistedRoom = (
-        await postgres?.query<PersistentRoom>(
-          `SELECT * from room where "roomId" = $1`,
-          [key],
-        )
-      )?.rows?.[0];
-      // Re-check after the await in case a concurrent request already loaded the room
-      if (!rooms.has(key)) {
-        const data = persistedRoom?.data
-          ? JSON.stringify(persistedRoom.data)
-          : undefined;
-        if (data) {
-          const room = new Room(io, key, data);
-          rooms.set(key, room);
-          console.log(
-            "loading room %s into memory on shard %s",
-            roomId,
-            config.SHARD,
-          );
-        }
-      }
-    }
-  } catch (e) {
-    // Fall through, the connection will fail later with "invalid namespace" if the room isn't loaded
-    console.warn("failed to load room %s:", roomId, e);
-  }
-  next();
-});
-
 const rooms = new Map<string, Room>();
 // Following functions iterate over in-memory rooms
 safeInterval("minuteMetrics", minuteMetrics, 60 * 1000);
-safeInterval("saveRooms", saveRooms, 1000);
+safeInterval("unloadRooms", unloadRooms, 1000);
 
 app.use(cors());
 app.use(express.json());
@@ -552,28 +508,6 @@ app.get("/archive/file", (req, res) => {
   });
 });
 
-app.get("/resolveRoom/:vanity", async (req, res) => {
-  const vanity = req.params.vanity;
-  const result = await postgres?.query(
-    `SELECT "roomId", vanity from room WHERE LOWER(vanity) = $1`,
-    [vanity?.toLowerCase() ?? ""],
-  );
-  // console.log(vanity, result.rows);
-  // We also use this for checking name availability, so just return null if it doesn't exist (http 200)
-  res.json(result?.rows[0] ?? null);
-});
-
-app.get("/roomData/:roomId", async (req, res) => {
-  // Returns the room data given a room ID
-  // Only return data if the room doesn't have a password
-  // If it does, we could accept it as a URL parameter but for now just don't support
-  const result = await postgres?.query(
-    `SELECT data from room WHERE "roomId" = $1 and password IS NULL`,
-    ["/" + req.params.roomId],
-  );
-  res.json(result?.rows[0]?.data);
-});
-
 app.get("/resolveShard/:roomId", async (req, res) => {
   const shardNum = resolveShard(req.params.roomId);
   res.send(String(config.SHARD ? shardNum : ""));
@@ -661,46 +595,28 @@ app.use("/*splat", (_req, res) => {
   );
 });
 
-async function saveRooms() {
+async function unloadRooms() {
   // Unload rooms that are empty and idle
-  // Frees up some JS memory space when process is long-running
-  // On reconnect, we'll attempt to reload the room
-  let saveCount = 0;
-  let skipCount = 0;
+  // Frees up some JS memory space when the process is long-running
+  // Rooms are ephemeral: on reconnect the numbered-room flow recreates them
+  let freedCount = 0;
   const start = Date.now();
-  await Promise.all(
-    Array.from(rooms.entries()).map(async ([key, room]) => {
-      if (
-        room.roster.length === 0 &&
-        Number(room.lastUpdateTime) < Date.now() - 8 * 60 * 60 * 1000
-      ) {
-        console.log(
-          "freeing room %s from memory on shard %s",
-          key,
-          config.SHARD,
-        );
-        await room.saveRoom();
-        room.destroy();
-        rooms.delete(key);
-        saveCount += 1;
-        // Unregister the namespace to avoid dupes on reload
-        io._nsps.delete(key);
-      } else if (room.roster.length) {
-        room.lastUpdateTime = new Date();
-        await room.saveRoom();
-        saveCount += 1;
-      } else {
-        skipCount += 1;
-      }
-    }),
-  );
-  const end = Date.now();
-  console.log(
-    "[SAVEROOMS] %s saved in %sms, %s skipped",
-    saveCount,
-    end - start,
-    skipCount,
-  );
+  for (const [key, room] of rooms.entries()) {
+    if (
+      room.roster.length === 0 &&
+      Number(room.lastUpdateTime) < Date.now() - 8 * 60 * 60 * 1000
+    ) {
+      console.log("freeing room %s from memory on shard %s", key, config.SHARD);
+      room.destroy();
+      rooms.delete(key);
+      freedCount += 1;
+    } else if (room.roster.length) {
+      room.lastUpdateTime = new Date();
+    }
+  }
+  if (freedCount) {
+    console.log("[UNLOADROOMS] %s freed in %sms", freedCount, Date.now() - start);
+  }
 }
 
 async function minuteMetrics() {

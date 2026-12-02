@@ -45,13 +45,6 @@ class WatchCove extends React.Component {
                 return <App urlRoomId={props.match.params.roomId} />;
               }}
             />
-            <Route
-              path="/r/:vanity"
-              exact
-              render={(props) => {
-                return <App vanity={props.match.params.vanity} />;
-              }}
-            />
             <Route path="/terms">
               <TopBar />
               <Terms />

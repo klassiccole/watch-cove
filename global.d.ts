@@ -77,16 +77,6 @@ interface HostState {
   loop: boolean;
 }
 
-interface PersistentRoom {
-  roomId: string;
-  password: string;
-  owner: string;
-  vanity: string;
-  isChatDisabled: boolean;
-  isSubRoom: boolean;
-  data: any;
-}
-
 interface ShardMetric {
   uptime: number;
   mem: number;

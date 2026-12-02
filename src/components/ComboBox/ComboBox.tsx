@@ -2,7 +2,6 @@ import React from "react";
 import {
   debounce,
   getArchiveResults, // self-host patch: mix Archive files into the dropdown
-  getMediaPathResults,
   getYouTubeResults, // self-host patch: scrolling search dropdown (YouTube results)
   isHttp,
   isMagnet,
@@ -24,7 +23,6 @@ type ComboBoxProps = {
   playlistAdd: (value: string) => void;
   roomMedia: string;
   getMediaDisplayName: (input: string) => string;
-  mediaPath: string | undefined;
   disabled?: boolean;
 };
 
@@ -62,9 +60,8 @@ export class ComboBox extends React.Component<ComboBoxProps, ComboBoxState> {
       // Anything that doesn't pass this check we pass to YouTube as a search query
       (query && (isHttp(query) || isMagnet(query)))
     ) {
-      if (!value && this.props.mediaPath) {
-        items = await getMediaPathResults(this.props.mediaPath, "");
-      }
+      // (mediaPath branch removed with the postgres persistence — empty input
+      // falls through to the default `examples` list)
       if (query) {
         let type: SearchResult["type"] = "file";
         if (isYouTube(query)) {

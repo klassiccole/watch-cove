@@ -72,16 +72,10 @@ After creating a **YouTube Data API V3** access, you can create an API key which
 
 After that restart your server to enable the YouTube API access on your server.
 
-### Room Persistence
-
-- Configure Postgres by adding DATABASE_URL to your .env file and then setting up the database schema
-- This allows rooms to persist between server restarts
-
 ## Tech
 
 - React
 - TypeScript
 - Node.js
-- Redis (optional)
-- PostgreSQL (optional)
+- Redis (optional; spoof protection + metrics)
 - Docker

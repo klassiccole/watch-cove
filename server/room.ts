@@ -1,7 +1,6 @@
 import config from "./config.ts";
 import { Server, Socket } from "socket.io";
 import { redis, redisCount, redisCountDistinct } from "./utils/redis.ts";
-import { postgres, updateObject, upsertObject } from "./utils/postgres.ts";
 import {
   fetchYoutubeVideo,
   getYoutubeVideoID,
@@ -9,16 +8,12 @@ import {
 } from "./utils/youtube.ts";
 //@ts-expect-error
 import twitch from "twitch-m3u8";
-import { type QueryResult } from "pg";
 
 // Extend the interface
 declare module "socket.io" {
   interface Socket {
     clientId: string;
     uid: string;
-    // Always false in watch-cove (no subscriptions); kept for the optional
-    // postgres room-persistence paths inherited from upstream.
-    isSub: boolean;
   }
 }
 
@@ -33,8 +28,7 @@ export class Room {
   private chat: ChatMessage[] = [];
   private nameMap: StringDict = {};
   private pictureMap: StringDict = {};
-  public creator: string | undefined = undefined; // email of the user who created the room (just used for stats)
-  public lock: string | undefined = undefined; // uid of the user who locked the room
+  public lock: string | undefined = undefined; // uid of the user who locked the room (requires accounts; see lockRoom)
   public playlist: PlaylistVideo[] = [];
 
   // Non-serialized state
@@ -45,21 +39,12 @@ export class Room {
   private io: Server;
   private socketIdMap: StringDict = {};
   private tsInterval: NodeJS.Timeout | undefined = undefined;
-  public isChatDisabled: boolean | undefined = undefined;
   public lastUpdateTime: Date = new Date();
   private preventTSUpdate = false;
 
-  constructor(
-    io: Server,
-    roomId: string,
-    roomData?: string | null | undefined,
-  ) {
+  constructor(io: Server, roomId: string) {
     this.roomId = roomId;
     this.io = io;
-
-    if (roomData) {
-      this.deserialize(roomData);
-    }
 
     this.tsInterval = setInterval(async () => {
       // console.log(roomId, this.video, this.roster, this.tsMap, this.nameMap);
@@ -78,38 +63,6 @@ export class Room {
 
     io.of(roomId).use(async (socket, next) => {
       try {
-        if (postgres) {
-          const result = await postgres.query(
-            `SELECT password, owner, "isSubRoom" FROM room where "roomId" = $1`,
-            [this.roomId],
-          );
-          const password = socket.handshake.query?.password;
-          // Check if user has the password
-          const roomPassword = result.rows[0]?.password;
-          if (roomPassword && password !== roomPassword) {
-            next(new Error("password"));
-            return;
-          }
-          // Check if room is at capacity
-          const isSubRoom = result.rows[0]?.isSubRoom;
-          const roomCapacity = isSubRoom
-            ? config.ROOM_CAPACITY_SUB
-            : config.ROOM_CAPACITY;
-          // A client that's already in the roster (e.g. reconnecting after a network drop
-          // before the old socket timed out) doesn't take an additional slot
-          const queryClientId = socket.handshake.query?.clientId;
-          const isReconnect =
-            typeof queryClientId === "string" &&
-            this.roster.some((user) => user.id === queryClientId);
-          if (
-            roomCapacity &&
-            !isReconnect &&
-            this.roster.length >= roomCapacity
-          ) {
-            next(new Error("This room is full"));
-            return;
-          }
-        }
         // clientId is meant for things that shouldn't require login
         // Anything sensitive (e.g. subscriber features, room lock) should be validated with uid and require login
         // vbrowser controller, identify chat messages, video chat/screenshare signaling
@@ -212,26 +165,14 @@ export class Room {
       socket.emit("REC:lock", this.lock);
       socket.emit("chatinit", this.chat);
       socket.emit("playlist", this.playlist);
-      this.getRoomState(socket);
       io.of(roomId).emit("roster", this.getRosterForApp());
 
       socket.clientId = clientId;
       socket.uid = "";
-      socket.isSub = false;
 
       // Check if this socket matches this.lock UID
       const validateLock = () => {
         return !this.lock || socket.uid === this.lock;
-      };
-
-      // Check if this socket matches the room owner UID
-      const validateOwner = async () => {
-        const result = await postgres?.query(
-          'SELECT owner FROM room where "roomId" = $1',
-          [this.roomId],
-        );
-        const owner = result?.rows[0]?.owner;
-        return !owner || socket.uid === owner;
       };
 
       // Handlers run on untrusted input. Contain any throw/rejection so one bad
@@ -289,20 +230,11 @@ export class Room {
       on("CMD:subtitle", (data: unknown) => {
         validateLock() && this.addSubtitles(String(data));
       });
-      on("CMD:lock", async (data: unknown) => {
-        const hasLock = validateLock();
-        const isOwner = await validateOwner();
-        (hasLock || isOwner) && this.lockRoom(socket, data);
+      on("CMD:lock", (data: unknown) => {
+        validateLock() && this.lockRoom(socket, data);
       });
       on("CMD:askHost", () => {
         socket.emit("REC:host", this.getHostState());
-      });
-      on("CMD:getRoomState", () => this.getRoomState(socket));
-      on("CMD:setRoomState", async (data: unknown) => {
-        (await validateOwner()) && this.setRoomState(socket, data);
-      });
-      on("CMD:setRoomOwner", async (data: unknown) => {
-        (await validateOwner()) && this.setRoomOwner(socket, data);
       });
       on("CMD:playlistNext", (data: unknown) => {
         validateLock() && this.playlistNext(data);
@@ -316,11 +248,13 @@ export class Room {
       on("CMD:playlistDelete", (data: unknown) => {
         validateLock() && this.playlistDelete(data);
       });
-      on("CMD:kickUser", async (data: unknown) => {
-        (await validateOwner()) && this.kickUser(data);
+      // No-auth rooms: anyone may kick / delete chat messages. Owner validation
+      // (uid-based) returns when the account service lands.
+      on("CMD:kickUser", (data: unknown) => {
+        this.kickUser(data);
       });
-      on("CMD:deleteChatMessages", async (data: unknown) => {
-        (await validateOwner()) && this.deleteChatMessages(data);
+      on("CMD:deleteChatMessages", (data: unknown) => {
+        this.deleteChatMessages(data);
       });
 
       on("signal", (data: unknown) => this.sendSignal(socket, data, "signal"));
@@ -331,90 +265,6 @@ export class Room {
       on("disconnect", () => this.onDisconnect(socket));
     });
   }
-
-  public serialize = () => {
-    // Get the set of IDs with messages in chat
-    // Only serialize roster and picture ID for those people, to save space
-    const chatIDs = new Set(this.chat.map((msg) => msg.id));
-    const abbrNameMap: StringDict = {};
-    Object.keys(this.nameMap).forEach((id) => {
-      if (chatIDs.has(id)) {
-        abbrNameMap[id] = this.nameMap[id];
-      }
-    });
-    const abbrPictureMap: StringDict = {};
-    Object.keys(this.pictureMap).forEach((id) => {
-      if (chatIDs.has(id)) {
-        abbrPictureMap[id] = this.pictureMap[id];
-      }
-    });
-    return JSON.stringify({
-      video: this.video,
-      videoTS: this.videoTS,
-      subtitle: this.subtitle,
-      playbackRate: this.playbackRate,
-      paused: this.paused,
-      chat: this.chat,
-      nameMap: abbrNameMap,
-      pictureMap: abbrPictureMap,
-      lock: this.lock,
-      creator: this.creator,
-      playlist: this.playlist,
-      loop: this.loop,
-    });
-  };
-
-  private deserialize = (roomData: string) => {
-    const roomObj = JSON.parse(roomData);
-    this.video = roomObj.video;
-    this.videoTS = roomObj.videoTS;
-    if (roomObj.subtitle) {
-      this.subtitle = roomObj.subtitle;
-    }
-    if (roomObj.paused) {
-      this.paused = roomObj.paused;
-    }
-    if (roomObj.chat) {
-      this.chat = roomObj.chat;
-    }
-    if (roomObj.nameMap) {
-      this.nameMap = roomObj.nameMap;
-    }
-    if (roomObj.pictureMap) {
-      this.pictureMap = roomObj.pictureMap;
-    }
-    if (roomObj.lock) {
-      this.lock = roomObj.lock;
-    }
-    if (roomObj.creator) {
-      this.creator = roomObj.creator;
-    }
-    if (roomObj.playlist) {
-      this.playlist = roomObj.playlist;
-    }
-    if (roomObj.playbackRate) {
-      this.playbackRate = roomObj.playbackRate;
-    }
-    if (roomObj.loop) {
-      this.loop = roomObj.loop;
-    }
-  };
-
-  public saveRoom = async () => {
-    if (postgres) {
-      try {
-        const roomString = this.serialize();
-        await postgres.query(
-          `UPDATE room SET
-          "lastUpdateTime" = $1, data = $2
-          WHERE "roomId" = $3`,
-          [this.lastUpdateTime ?? new Date(), roomString, this.roomId],
-        );
-      } catch (e) {
-        console.warn(e);
-      }
-    }
-  };
 
   public destroy = () => {
     if (this.tsInterval) {
@@ -493,9 +343,6 @@ export class Room {
   };
 
   public addChatMessage = (socket: Socket | null, chatMsg: ChatMessageBase) => {
-    if (this.isChatDisabled && !chatMsg.cmd) {
-      return;
-    }
     const chatWithTime: ChatMessage = {
       ...chatMsg,
       timestamp: new Date().toISOString(),
@@ -960,222 +807,6 @@ export class Room {
       msg: "",
     };
     this.addChatMessage(socket, chatMsg);
-  };
-
-  private setRoomOwner = async (socket: Socket, raw: unknown) => {
-    const data = raw as {
-      undo: boolean;
-    };
-    if (!data) {
-      return;
-    }
-    if (!postgres) {
-      socket.emit("errorMessage", "Database is not available");
-      return;
-    }
-    const { uid, isSub } = socket;
-    if (data.undo) {
-      await updateObject(
-        postgres,
-        "room",
-        {
-          password: null,
-          owner: null,
-          vanity: null,
-          isChatDisabled: null,
-          isSubRoom: null,
-          roomTitle: null,
-          roomDescription: null,
-          roomTitleColor: null,
-          mediaPath: null,
-        },
-        { roomId: this.roomId },
-      );
-      socket.emit("REC:getRoomState", {});
-    } else {
-      // validate room count
-      const roomCount = (
-        await postgres.query(
-          'SELECT count(1) from room where owner = $1 AND "roomId" != $2',
-          [uid, this.roomId],
-        )
-      ).rows[0].count;
-      const limit = isSub
-        ? config.SUBSCRIBER_ROOM_LIMIT
-        : config.FREE_ROOM_LIMIT;
-      if (roomCount >= limit) {
-        socket.emit(
-          "errorMessage",
-          `You've exceeded the permanent room limit. Subscribe for additional permanent rooms.`,
-        );
-        return;
-      }
-      const roomObj = {
-        roomId: this.roomId,
-        owner: uid,
-        isSubRoom: isSub,
-      };
-      let result: QueryResult | null = null;
-      result = await upsertObject(postgres, "room", roomObj, {
-        roomId: true,
-      });
-      const row = result?.rows?.[0];
-      // console.log(result, row);
-      socket.emit("REC:getRoomState", {
-        password: row?.password,
-        vanity: row?.vanity,
-        owner: row?.owner,
-      });
-    }
-  };
-
-  private getRoomState = async (socket: Socket) => {
-    if (!postgres) {
-      return;
-    }
-    const result = await postgres.query(
-      `SELECT password, vanity, owner, "isChatDisabled", "roomTitle", "roomDescription", "roomTitleColor", "mediaPath" FROM room where "roomId" = $1`,
-      [this.roomId],
-    );
-    const first = result.rows[0];
-    if (this.isChatDisabled === undefined) {
-      this.isChatDisabled = Boolean(first?.isChatDisabled);
-    }
-    // TODO only send the password if this is current owner
-    socket.emit("REC:getRoomState", {
-      password: first?.password,
-      vanity: first?.vanity,
-      owner: first?.owner,
-      isChatDisabled: first?.isChatDisabled,
-      roomTitle: first?.roomTitle,
-      roomDescription: first?.roomDescription,
-      roomTitleColor: first?.roomTitleColor,
-      mediaPath: first?.mediaPath,
-    });
-  };
-
-  private setRoomState = async (socket: Socket, raw: unknown) => {
-    const data = raw as {
-      password?: string | null;
-      vanity?: string | null;
-      isChatDisabled?: boolean | null;
-      roomTitle?: string | null;
-      roomDescription?: string | null;
-      roomTitleColor?: string | null;
-      mediaPath?: string | null;
-    } | null;
-    if (!postgres) {
-      socket.emit("errorMessage", "Database is not available");
-      return;
-    }
-    if (!data || typeof data !== "object") {
-      return;
-    }
-    const {
-      password,
-      vanity,
-      isChatDisabled,
-      roomTitle,
-      roomDescription,
-      roomTitleColor,
-      mediaPath,
-    } = data;
-    const { isSub, uid } = socket;
-    const isOptionalString = (v: unknown) => v == null || typeof v === "string";
-    if (
-      ![
-        password,
-        vanity,
-        roomTitle,
-        roomDescription,
-        roomTitleColor,
-        mediaPath,
-      ].every(isOptionalString) ||
-      (isChatDisabled != null && typeof isChatDisabled !== "boolean")
-    ) {
-      socket.emit("errorMessage", "Invalid room settings");
-      return;
-    }
-    if (password && password.length > 100) {
-      socket.emit("errorMessage", "Password too long");
-      return;
-    }
-    if (vanity && vanity.length > 100) {
-      socket.emit("errorMessage", "Custom URL too long");
-      return;
-    }
-    if (roomTitle && roomTitle.length > 50) {
-      socket.emit("errorMessage", "Room title too long");
-      return;
-    }
-    if (roomDescription && roomDescription.length > 120) {
-      socket.emit("errorMessage", "Room description too long");
-      return;
-    }
-    // The color is only a subscriber setting, so only validate (and require) it for them
-    // check if is valid hex color representation
-    if (
-      isSub &&
-      roomTitleColor != null &&
-      !/^#([0-9a-f]{3}){1,2}$/i.test(roomTitleColor)
-    ) {
-      socket.emit("errorMessage", "Invalid color code");
-      return;
-    }
-    if (mediaPath && mediaPath.length > 1000) {
-      socket.emit("errorMessage", "Media source too long");
-      return;
-    }
-    const roomObj: any = {
-      password: password,
-      isChatDisabled: isChatDisabled,
-      mediaPath: mediaPath,
-    };
-    if (isSub) {
-      // user must be sub to set certain properties
-      // If empty vanity, reset to null
-      roomObj.vanity = vanity ? vanity : null;
-      roomObj.roomTitle = roomTitle;
-      roomObj.roomDescription = roomDescription;
-      roomObj.roomTitleColor = roomTitleColor;
-    }
-    try {
-      const query = `UPDATE room
-        SET ${Object.keys(roomObj).map((k, i) => `"${k}" = $${i + 1}`)}
-        WHERE "roomId" = $${Object.keys(roomObj).length + 1}
-        AND owner = $${Object.keys(roomObj).length + 2}
-        RETURNING *`;
-      const result = await postgres.query(query, [
-        ...Object.values(roomObj),
-        this.roomId,
-        uid,
-      ]);
-      const row = result.rows[0];
-      if (!row) {
-        // Nothing matched, so the caller isn't the owner. Don't touch any state or tell
-        // the room the settings changed (that would e.g. re-enable chat for everyone).
-        socket.emit(
-          "errorMessage",
-          "Only the room owner can change these settings",
-        );
-        return;
-      }
-      this.isChatDisabled = Boolean(row.isChatDisabled);
-      // TODO only send password if current owner
-      this.io.of(this.roomId).emit("REC:getRoomState", {
-        password: row.password,
-        vanity: row.vanity,
-        owner: row.owner,
-        isChatDisabled: row.isChatDisabled,
-        roomTitle: row.roomTitle,
-        roomDescription: row.roomDescription,
-        roomTitleColor: row.roomTitleColor,
-        mediaPath: row.mediaPath,
-      });
-      socket.emit("successMessage", "Saved admin settings");
-    } catch (e) {
-      console.warn(e);
-    }
   };
 
   private sendSignal = (
