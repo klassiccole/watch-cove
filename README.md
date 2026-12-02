@@ -8,6 +8,23 @@ WatchCove is a self-hosted fork of [howardchung/watchparty](https://github.com/h
 archive browser, join-retry hardening, and more — are inventoried in [PATCHES.md](PATCHES.md)
 and marked in-source with `self-host patch` comments (`grep -rn "self-host patch" src server`).
 
+## Highlights
+
+- **Numbered rooms (`room1`–`room6`)**: the landing page drops you straight into
+  `room1`; a square **＋** button next to Invite opens a room picker (jump to any
+  room in this tab or a new tab — rooms auto-recreate on join)
+- **YouTube search, two levels**:
+  - typing in the URL bar shows a quick dropdown (YouTube + local Archive matches)
+  - the green **🔍** button (or Enter) opens a tile-grid window with its own search
+    box, 50 results per page and infinite scroll; failures (e.g. the daily API
+    quota) are reported honestly instead of looking like "no results"
+- **Client-side transcoding** for file share / direct URLs (WebCodecs) — the
+  Transcode button is always visible and explains itself on unsupported browsers
+- **Theming**: five color palettes, switchable live; all accents, popups and
+  toasts follow the selected palette
+- **Local movie archive**: browse and play files from a server-side media folder
+- **Feedback button**: files GitHub issues directly to this repo
+
 ## Description
 
 - Synchronizes the video being watched with the current room
@@ -26,7 +43,7 @@ and marked in-source with `self-host patch` comments (`grep -rn "self-host patch
 
 ## Quick Start
 
-- Clone this repo via `git clone git@github.com:howardchung/watchparty.git`
+- Clone this repo via `git clone git@github.com:klassiccole/watch-cove.git`
 - Install npm dependencies for the project via `npm install`
 - Start the server via `npm run dev`
   - Defaults to port 8080, customize with `PORT` env var
