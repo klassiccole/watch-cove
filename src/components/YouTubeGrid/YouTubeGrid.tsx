@@ -119,40 +119,13 @@ export const YouTubeGrid = (props: {
       // self-host patch: one scroll region only — the body scrolls; the search box
       // lives in the header so it stays visible. Previously both the content AND
       // the tile container scrolled (scroll-within-a-scroll).
-      title={
-        <div
-          style={{
-            display: "flex",
-            flexDirection: "column",
-            gap: 8,
-            flex: 1,
-            minWidth: 0,
-          }}
-        >
-          <Text fw={600} truncate>
-            {searchQuery ? "YouTube results — " + searchQuery : "Browse YouTube"}
-          </Text>
-          <TextInput
-            style={{ width: "100%" }}
-            placeholder="Search YouTube…"
-            value={searchInput}
-            onChange={(e) => {
-              const value = e.currentTarget.value;
-              setSearchInput(value);
-              debouncedSetSearch(value);
-            }}
-            leftSection={<IconSearch size={18} />}
-            autoFocus={!searchQuery}
-          />
-        </div>
-      }
+      title={searchQuery ? "YouTube results — " + searchQuery : "Browse YouTube"}
       styles={{
-        // keep the header's default flex layout (title flexes, ✕ stays top-right);
-        // just even out the padding so nothing sits flush against the edges.
-        // title needs flex:1 — by default it shrinks to its content, which kept
-        // the search box from stretching full-width
+        // self-host patch: the ✕ aligns with the title because the header is just
+        // the title; the search box lives in the body as a sticky element so it
+        // stays pinned while the tiles scroll
         title: { flex: 1, minWidth: 0 },
-        header: { padding: "16px 16px 0" },
+        header: { padding: "16px 16px 12px" },
         content: {
           maxHeight: "85vh",
           display: "flex",
@@ -161,6 +134,31 @@ export const YouTubeGrid = (props: {
         body: { overflowY: "auto", padding: "16px", minHeight: 0 },
       }}
     >
+      {/* self-host patch: sticky search — stays visible while tiles scroll,
+          spans the full body width (negative margins cancel the body padding) */}
+      <div
+        style={{
+          position: "sticky",
+          top: "-16px",
+          zIndex: 5,
+          background: "var(--mantine-color-body)",
+          margin: "-16px -16px 12px",
+          padding: "12px 16px",
+        }}
+      >
+        <TextInput
+          style={{ width: "100%" }}
+          placeholder="Search YouTube…"
+          value={searchInput}
+          onChange={(e) => {
+            const value = e.currentTarget.value;
+            setSearchInput(value);
+            debouncedSetSearch(value);
+          }}
+          leftSection={<IconSearch size={18} />}
+          autoFocus={!searchQuery}
+        />
+      </div>
 
       {loading ? (
         <div style={{ display: "flex", justifyContent: "center", padding: 40 }}>
