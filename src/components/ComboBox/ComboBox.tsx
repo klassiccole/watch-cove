@@ -147,23 +147,6 @@ export class ComboBox extends React.Component<ComboBoxProps, ComboBoxState> {
     };
     return (
       <>
-      {/* self-host patch: link icon (or loading spinner) sits to the left of the
-          green search button, which lives inside the URL bar's left section and
-          never disappears — the spinner takes the link icon's spot, not the button's */}
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: 6,
-          flex: 1,
-          minWidth: 0,
-        }}
-      >
-        {this.state.loading ? (
-          <Loader size="sm" style={{ flexShrink: 0 }} />
-        ) : (
-          <IconLink style={{ flexShrink: 0, opacity: 0.7 }} size={20} />
-        )}
       <Autocomplete
         maxDropdownHeight={400}
         style={{ width: "100%" }}
@@ -222,31 +205,51 @@ export class ComboBox extends React.Component<ComboBoxProps, ComboBoxState> {
           </ActionIcon>
         }
         leftSection={
-          // self-host patch: green square search button — opens the tile-grid
-          // results screen; themed primary so it follows the palette
-          <ActionIcon
-            color="blue"
-            variant="filled"
-            // self-host patch: keep the input focused when the button is pressed —
-            // otherwise mousedown blurs the field, onBlur wipes inputMedia, and
-            // the click handler reads an empty query (grid silently no-ops)
-            onMouseDown={(e: any) => e.preventDefault()}
-            onClick={(e: any) => {
-              e.stopPropagation();
-              const query = this.state.inputMedia ?? "";
-              if (query && (isHttp(query) || isMagnet(query))) {
-                this.setMediaAndClose(query); // URLs/magnets play directly
-              } else {
-                this.openGrid(); // text query (or empty) opens the tile-grid screen
-              }
+          // self-host patch: inside the form's left section — the link icon (or
+          // loading spinner) behaves like the placeholder and disappears once you
+          // start typing; the green square Search button is always visible and
+          // opens the tile-grid results screen (URLs/magnets play directly)
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 4,
+              justifyContent: "flex-end",
+              width: "100%",
             }}
-            title="Search"
-            disabled={this.props.disabled}
           >
-            <IconSearch />
-          </ActionIcon>
+            {this.state.loading ? (
+              <Loader size="sm" />
+            ) : (
+              this.state.inputMedia === undefined && (
+                <IconLink style={{ opacity: 0.6 }} size={18} />
+              )
+            )}
+            <ActionIcon
+              color="blue"
+              variant="filled"
+              // self-host patch: keep the input focused when the button is pressed —
+              // otherwise mousedown blurs the field, onBlur wipes inputMedia, and
+              // the click handler reads an empty query (grid silently no-ops)
+              onMouseDown={(e: any) => e.preventDefault()}
+              onClick={(e: any) => {
+                e.stopPropagation();
+                const query = this.state.inputMedia ?? "";
+                if (query && (isHttp(query) || isMagnet(query))) {
+                  this.setMediaAndClose(query); // URLs/magnets play directly
+                } else {
+                  this.openGrid(); // text query (or empty) opens the tile-grid screen
+                }
+              }}
+              title="Search"
+              disabled={this.props.disabled}
+            >
+              <IconSearch />
+            </ActionIcon>
+          </div>
         }
         placeholder="Enter video file URL, magnet link, YouTube link, or YouTube search term"
+        leftSectionWidth={82}
         value={
           this.state.inputMedia !== undefined
             ? this.state.inputMedia
@@ -256,7 +259,6 @@ export class ComboBox extends React.Component<ComboBoxProps, ComboBoxState> {
         data={this.state.items.map((item) => item.url)}
         filter={({ options }) => options}
       />
-      </div>
       {/* self-host patch (issue #6): tile-grid results screen */}
       {this.state.gridQuery !== undefined && (
         <YouTubeGrid

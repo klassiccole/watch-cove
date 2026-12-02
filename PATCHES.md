@@ -82,11 +82,12 @@ Dockerfile uses `npm install` instead of `npm ci` (do not "fix" this back).
 - Direct "Play now" while the queue has items asks for confirmation
   (Play Now / Add to Queue / Cancel)
 - YouTube tile-grid results screen (issue #6): typing keeps the scrolling
-  dropdown (YouTube + Archive results); the green Search button at the URL bar's
-  left edge (or Enter on a text query) opens a responsive tile modal (lazy
-  thumbnails, click = play, + = queue) for deep results. Infinite scroll via
-  `/youtubeSearchPage` (`searchYoutubePage` in `server/utils/youtube.ts`):
-  50/page with nextPageToken, one API call per page
+  dropdown (YouTube + Archive results); the green Search button in the URL bar's
+  left section (or Enter on a text query) opens a responsive tile modal (lazy
+  thumbnails, click = play, + = queue) for deep results. The link icon lives in
+  the form's left section next to the button and disappears with the placeholder
+  while typing. Infinite scroll via `/youtubeSearchPage` (`searchYoutubePage` in
+  `server/utils/youtube.ts`): 50/page with nextPageToken, one API call per page
 - Ctrl/Cmd + ←/→ steps the room playback rate through the speed-menu presets
   (0.25x–3x, Auto counts as 1x) — slow motion / fast forward, room-wide like the
   menu (issue #7; request replaced "vertical arrow keys" with this)
