@@ -33,7 +33,10 @@ export const InviteModal = ({
       />
       {inviteLinkCopied && (
         <div style={{ marginTop: 15 }}>
-          <b style={{ color: "green" }}>Link copied to clipboard.</b>
+          {/* self-host patch: themed (palette primary) instead of hardcoded green */}
+        <b style={{ color: "var(--mantine-color-blue-6)" }}>
+          Link copied to clipboard.
+        </b>
         </div>
       )}
     </Modal>

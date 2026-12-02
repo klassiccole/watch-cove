@@ -34,7 +34,7 @@ Dockerfile uses `npm install` instead of `npm ci` (do not "fix" this back).
 | `GIPHY_API_KEY` | docker-compose.yml | GIF search; server-side only |
 | `YOUTUBE_API_KEY` | docker-compose.yml | required for YouTube search + title resolution |
 | `ARCHIVE_DIR` | docker-compose.yml | defaults `/archive` (mount: `/mnt/Omega/VIDEO/MOVIES:/archive:ro`) |
-| Color palettes | `src/utils/themes.tsx` | 5 palettes, default **Emerald** (matches recollective, the companion app); constants in `utils.ts` (`WP_VOLUME_DEFAULT`, `WP_VOLUME_STEP`, `WP_SEEK_STEP`) |
+| Color palettes | `src/utils/themes.tsx` | 5 palettes, default **Emerald** (matches recollective, the companion app); Mantine ramps `blue`/`green` → palette primary, `red`/`yellow` → palette secondary, so error/warning/success popups follow the theme; constants in `utils.ts` (`WP_VOLUME_DEFAULT`, `WP_VOLUME_STEP`, `WP_SEEK_STEP`) |
 | Numbered rooms cap | `server/server.ts` | `MAX_NUMBERED_ROOMS = 6` |
 | Custom avatars | `src/utils/utils.ts` | `customAvatars` map, images in `src/public/avatars/` |
 
@@ -44,7 +44,13 @@ Dockerfile uses `npm install` instead of `npm ci` (do not "fix" this back).
 - Landing page `/` redirects to `/watch/room1`
 - New Room button: numbered rooms `room1`–`room6`, server-owned counter
   (`/createNumberedRoom`), wraps after 6; rooms auto-recreate on join if dead
-- New Room moves into the icon row on mobile (desktop: top bar)
+- New Room is a 36px square icon in the username row between Invite and Theme
+  (desktop AND mobile); top-bar button hidden in rooms (`hideNewRoom`), kept on
+  static pages and the home hero
+- Clicking it opens a room picker dialog (`src/components/NewRoomButton/
+  NewRoomModalButton.tsx`): all six numbered rooms, each with navigate /
+  open-in-new-tab actions; current room marked "You're here". Rooms auto-recreate
+  on join, so navigating straight to a number is equivalent to "new room"
 
 ### Archive (server file browser)
 - Server endpoints: `/archive/list`, `/archive/search` (recursive, capped 25),
@@ -75,6 +81,9 @@ Dockerfile uses `npm install` instead of `npm ci` (do not "fix" this back).
 ### Media/queue
 - Direct "Play now" while the queue has items asks for confirmation
   (Play Now / Add to Queue / Cancel)
+- Transcode toggle button always visible; in browsers without WebCodecs encoders
+  (e.g. Firefox) it stays grey and explains why on click/tooltip instead of hiding
+  (`isClientTranscodeSupported()` in `src/utils/clientTranscode.ts`)
 
 ### Chat
 - Emoji picker loads the full bundled emoji set (`init({ data })`, no CDN)

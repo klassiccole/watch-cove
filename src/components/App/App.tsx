@@ -48,7 +48,7 @@ import { ComboBox } from "../ComboBox/ComboBox";
 import { SearchComponent } from "../SearchComponent/SearchComponent";
 import { ThemeButton } from "../ThemeButton/ThemeButton"; // self-host patch: palette selector
 import { FeedbackButton } from "../FeedbackButton/FeedbackButton"; // self-host patch: "Found a problem?" report box
-import { NewRoomButton } from "../TopBar/TopBar"; // self-host patch: New Room joins the button row on mobile
+import { NewRoomModalButton } from "../NewRoomButton/NewRoomModalButton"; // self-host patch: New Room is a square icon in the username row
 import { Controls } from "../Controls/Controls";
 import { VBrowserModal } from "../Modal/VBrowserModal";
 import { SettingsModal } from "../Settings/SettingsModal";
@@ -2481,6 +2481,7 @@ export class App extends React.Component<AppProps, AppState> {
             roomDescription={this.state.roomDescription}
             roomTitleColor={this.state.roomTitleColor}
             mediaTitle={this.getMediaTitle()}
+            hideNewRoom // self-host patch: New Room lives in the username row now (see NewRoomModalButton)
           />
         )}
         {
@@ -2526,10 +2527,8 @@ export class App extends React.Component<AppProps, AppState> {
                       className={styles.mobileStack + " " + styles.buttonsRow}
                       style={{ width: "100%" }}
                     >
-                      {/* self-host patch: New Room lives in this row on mobile (icon-only) */}
-                      <div className={styles.mobileOnly}>
-                        <NewRoomButton openNewTab={false} />
-                      </div>
+                      {/* self-host patch: old mobile-only New Room button removed —
+                          NewRoomModalButton in the username row covers mobile too */}
                       {this.localStreamToPublish && (
                         <Button
                           color="blue" // self-host patch: gold (was red)
@@ -2753,29 +2752,44 @@ export class App extends React.Component<AppProps, AppState> {
                           )}
                         </Menu.Dropdown>
                       </Menu>
-                      {isClientTranscodeSupported() && (
-                        <Tooltip
-                          multiline
-                          w={280}
-                          // self-host patch: refProp="rootRef" removed — it was for the old Switch;
-                          // a Button attaches refs via the default ref prop, so the tooltip
-                          // could never detect the hover
-                          label="Converts video or audio your browser can't play, right on your device."
-                        >
-                          {/* self-host patch: was a Switch — converted to a toggle Button (grey = off, blue = on) */}
-                          <Button
-                            color={this.state.convertEnabled ? "blue" : "grey"}
-                            className={styles.shareButton}
-                            leftSection={isMobile() ? undefined : <IconCpu />}
-                            onClick={() =>
-                              this.setConvertEnabled(!this.state.convertEnabled)
+                      {/* self-host patch: always visible — when WebCodecs is missing it
+                          explains why instead of silently disappearing */}
+                      <Tooltip
+                        multiline
+                        w={280}
+                        // self-host patch: refProp="rootRef" removed — it was for the old Switch;
+                        // a Button attaches refs via the default ref prop, so the tooltip
+                        // could never detect the hover
+                        label={
+                          isClientTranscodeSupported()
+                            ? "Converts video or audio your browser can't play, right on your device."
+                            : "This browser can't transcode on-device (missing WebCodecs encoders) — update your browser, or try Chrome or Edge."
+                        }
+                      >
+                        {/* self-host patch: was a Switch — converted to a toggle Button (grey = off, blue = on) */}
+                        <Button
+                          color={
+                            this.state.convertEnabled && isClientTranscodeSupported()
+                              ? "blue"
+                              : "grey"
+                          }
+                          className={styles.shareButton}
+                          leftSection={isMobile() ? undefined : <IconCpu />}
+                          onClick={() => {
+                            if (!isClientTranscodeSupported()) {
+                              this.setState({
+                                warningMessage:
+                                  "Transcoding isn't supported in this browser (missing WebCodecs encoders). Update your browser, or use Chrome or Edge.",
+                              });
+                              return;
                             }
-                            style={{ flexShrink: 0, alignSelf: "center" }}
-                          >
-                            {isMobile() ? <IconCpu /> : "Transcode"}
-                          </Button>
-                        </Tooltip>
-                      )}
+                            this.setConvertEnabled(!this.state.convertEnabled);
+                          }}
+                          style={{ flexShrink: 0, alignSelf: "center" }}
+                        >
+                          {isMobile() ? <IconCpu /> : "Transcode"}
+                        </Button>
+                      </Tooltip>
                       {/* self-host patch: chat toggle — sits right of the URL box, left of the
                           chat's username field, one spot for both open and closed states */}
                       {!isMobile() && (
@@ -3024,8 +3038,9 @@ this.state.convertProgress !== undefined && (this.state.convertProgress * 100).t
                     </Button>
                   }
                 />
-                {/* self-host patch: invite first, then theme selector + report box */}
+                {/* self-host patch: invite, then room picker, then theme selector + report box */}
                 <InviteButton />
+                <NewRoomModalButton currentRoom={this.props.urlRoomId} />
                 <ThemeButton />
                 <FeedbackButton />
               </div>

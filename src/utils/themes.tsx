@@ -1,8 +1,10 @@
 // ─── WP: theme system ──────────────────────────────────────────────────────
 // self-host patch: selectable color palettes. Every accent-driven element reads
-// two Mantine palettes: "blue" = primary accent, "red" = secondary accent —
-// swapping those ramps at the provider level re-themes the whole app live.
-// Neutral greys and the dark background are constant (no light themes).
+// Mantine palettes remapped at the provider level: "blue" and "green" = primary
+// accent (accents and success popups), "red" and "yellow" = secondary accent
+// (danger highlights, error and warning popups) — so alerts and toasts follow
+// the selected palette live. Neutral greys and the dark background are constant
+// (no light themes).
 
 import React, { createContext, useContext, useMemo, useState } from "react";
 import { createTheme, MantineProvider } from "@mantine/core";
@@ -78,6 +80,11 @@ export function buildWpTheme(themeName: string) {
     colors: {
       blue: shadeRamp(t.primary) as unknown as [string, string, string, string, string, string, string, string, string, string], // primary accent
       red: shadeRamp(t.secondary) as unknown as [string, string, string, string, string, string, string, string, string, string], // secondary accent
+      // self-host patch: stock Mantine green/yellow aren't palette-driven, which left
+      // the success toast and warning banners looking default-yellow/green in every
+      // palette — remap them onto the palette too (success = primary, warning = secondary)
+      green: shadeRamp(t.primary) as unknown as [string, string, string, string, string, string, string, string, string, string],
+      yellow: shadeRamp(t.secondary) as unknown as [string, string, string, string, string, string, string, string, string, string],
     },
   });
 }

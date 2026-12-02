@@ -303,10 +303,11 @@ export const SettingsModal = ({
                 rightSection={
                   <>
                     {validVanityLoading && <Loader />}
+                    {/* self-host patch: themed via palette-driven CSS vars instead of hardcoded green/red */}
                     {validVanity ? (
-                      <IconCheck color="green" />
+                      <IconCheck color="var(--mantine-color-blue-6)" />
                     ) : (
-                      <IconX color="red" />
+                      <IconX color="var(--mantine-color-red-6)" />
                     )}
                   </>
                 }
