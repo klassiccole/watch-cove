@@ -242,17 +242,16 @@ export class ComboBox extends React.Component<ComboBoxProps, ComboBoxState> {
           </ActionIcon>
         }
         leftSection={
-          // self-host patch: the link icon (or loading spinner) behaves like the
-          // placeholder and disappears once you start typing
-          this.state.inputMedia === undefined
-            ? this.state.loading
-              ? (
-                <Loader size="sm" />
-              )
-              : (
-                <IconLink style={{ opacity: 0.6 }} size={18} />
-              )
-            : undefined
+          // self-host patch: the link icon (or loading spinner) disappears exactly
+          // when the placeholder does — once there's text in the field — not merely
+          // when the field is focused
+          this.state.loading ? (
+            <Loader size="sm" />
+          ) : this.state.inputMedia ? (
+            undefined
+          ) : (
+            <IconLink style={{ opacity: 0.6 }} size={18} />
+          )
         }
         placeholder="Enter video file URL, magnet link, YouTube link, or YouTube search term"
         leftSectionWidth={34}
