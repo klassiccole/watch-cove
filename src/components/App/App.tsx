@@ -1971,6 +1971,28 @@ export class App extends React.Component<AppProps, AppState> {
     this.socket.emit("CMD:playbackRate", rate);
   };
 
+  // self-host patch (issue #7): step the room playback rate one preset up or
+  // down, mirroring the speed menu in Controls (Auto counts as 1x). Room-wide,
+  // like the menu — the server enforces the lock.
+  PLAYBACK_RATE_STEPS = [0.25, 0.5, 1, 1.5, 2, 3];
+  stepPlaybackRate = (dir: number) => {
+    const current = this.state.roomPlaybackRate || 1; // 0 = Auto → 1x
+    const index = this.PLAYBACK_RATE_STEPS.findIndex(
+      (v) => v >= current - 0.001,
+    );
+    const nextIndex = Math.max(
+      0,
+      Math.min(
+        this.PLAYBACK_RATE_STEPS.length - 1,
+        (index === -1 ? 0 : index) + dir,
+      ),
+    );
+    const next = this.PLAYBACK_RATE_STEPS[nextIndex];
+    if (next !== current) {
+      this.roomSetPlaybackRate(next);
+    }
+  };
+
   roomSetLoop = (loop: boolean) => {
     this.socket.emit("CMD:loop", loop);
   };
@@ -2025,6 +2047,15 @@ export class App extends React.Component<AppProps, AppState> {
       if (e.key === " ") {
         e.preventDefault();
         this.roomTogglePlay();
+      } else if (
+        (e.ctrlKey || e.metaKey) &&
+        (e.key === "ArrowRight" || e.key === "ArrowLeft")
+      ) {
+        // self-host patch (issue #7): Ctrl/Cmd + Left/Right steps the room's
+        // playback rate through the speed-menu presets — slow motion to fast
+        // forward. Must be checked before the plain arrow-key seek branches.
+        e.preventDefault();
+        this.stepPlaybackRate(e.key === "ArrowRight" ? 1 : -1);
       } else if (e.key === "ArrowRight") {
         this.roomSeek(this.Player().getCurrentTime() + 10);
       } else if (e.key === "ArrowLeft") {
