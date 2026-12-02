@@ -1,37 +1,22 @@
 import React, { useCallback, useContext, useEffect, useRef, useState } from "react";
-import { serverPath, getUserImage, softWhite, isMobile } from "../../utils/utils";
+import { serverPath, softWhite, isMobile } from "../../utils/utils";
 import { WP_THEMES, useWpTheme } from "../../utils/themes"; // self-host patch: theme-aware wordmark
-import { ActionIcon, Avatar, Button, Menu, Text } from "@mantine/core";
-import firebase from "firebase/compat/app";
-import "firebase/compat/auth";
-import { SubscribeButton } from "../SubscribeButton/SubscribeButton";
-import { ProfileModal } from "../Modal/ProfileModal";
+import { Button, Text } from "@mantine/core";
 import Announce from "../Announce/Announce";
 import { InviteButton } from "../InviteButton/InviteButton";
 import appStyles from "../App/App.module.css";
 import { MetadataContext } from "../../MetadataContext";
-import config from "../../config";
 import {
-  IconBrandDiscord,
-  IconBrandFacebookFilled,
-  IconBrandGithub,
-  IconBrandGoogleFilled,
   IconCirclePlusFilled,
-  IconDatabase,
-  IconLogin,
-  IconMailFilled,
-  IconTrash,
 } from "@tabler/icons-react";
 import styles from "./TopBar.module.css";
 
 export async function createRoom(
-  user: firebase.User | undefined,
   openNewTab: boolean | undefined,
-  video: string = "",
 ) {
   // self-host patch: numbered rooms room1-room6 (cap 6), no server round-trip,
   // no persistence — joining a room name recreates it if it died.
-  if (!video) {
+  {
     // self-host patch: server picks the next number (room1-room6) so all devices stay in sync
     let name = "";
     try {
@@ -54,39 +39,18 @@ export async function createRoom(
     }
     return;
   }
-  const uid = user?.uid;
-  const token = await user?.getIdToken();
-  const response = await fetch(serverPath + "/createRoom", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      uid,
-      token,
-      video,
-    }),
-  });
-  const data = await response.json();
-  const { name } = data;
-  if (openNewTab) {
-    window.open("/watch" + name);
-  } else {
-    window.location.assign("/watch" + name);
-  }
 }
 
 export const NewRoomButton = (props: {
   size?: string;
   openNewTab?: boolean;
 }) => {
-  const context = useContext(MetadataContext);
   // self-host patch: wordmark follows the selected palette
   const { themeName } = useWpTheme();
   const palette = WP_THEMES[themeName] ?? WP_THEMES.emerald;
   const onClick = useCallback(async () => {
-    await createRoom(context.user, props.openNewTab);
-  }, [context.user, props.openNewTab]);
+    await createRoom(props.openNewTab);
+  }, [props.openNewTab]);
   return (
     <Button
       size={props.size}
@@ -99,113 +63,16 @@ export const NewRoomButton = (props: {
 };
 
 
-export class ListRoomsButton extends React.Component<{}> {
-  static contextType = MetadataContext;
-  declare context: React.ContextType<typeof MetadataContext>;
-  public state = { rooms: [] as PersistentRoom[] };
-
-  componentDidMount() {
-    this.refreshRooms();
-  }
-
-  refreshRooms = async () => {
-    if (this.context.user) {
-      const token = await this.context.user.getIdToken();
-      const response = await fetch(
-        serverPath + `/listRooms?uid=${this.context.user?.uid}&token=${token}`,
-      );
-      this.setState({ rooms: await response.json() });
-    }
-  };
-
-  deleteRoom = async (roomId: string) => {
-    if (this.context.user) {
-      const token = await this.context.user.getIdToken();
-      await fetch(
-        serverPath +
-          `/deleteRoom?uid=${this.context.user?.uid}&token=${token}&roomId=${roomId}`,
-        { method: "DELETE" },
-      );
-      this.setState({
-        rooms: this.state.rooms.filter((room) => room.roomId !== roomId),
-      });
-      this.refreshRooms();
-    }
-  };
-
-  render() {
-    return (
-      <Menu>
-        <Menu.Target>
-          <Button
-            color="grey"
-            onClick={this.refreshRooms}
-            leftSection={<IconDatabase />}
-          >
-            My rooms
-          </Button>
-        </Menu.Target>
-        <Menu.Dropdown>
-          {this.state.rooms.length === 0 && (
-            <Menu.Item disabled>You have no permanent rooms.</Menu.Item>
-          )}
-          {this.state.rooms.map((room: any) => {
-            return (
-              <Menu.Item
-                key={room.roomId}
-                component="a"
-                href={
-                  room.vanity ? "/r/" + room.vanity : "/watch" + room.roomId
-                }
-              >
-                <div style={{ display: "flex", alignItems: "center" }}>
-                  <div>
-                    <Text>
-                      {room.vanity
-                        ? `/r/${room.vanity}`
-                        : `/watch${room.roomId}`}
-                    </Text>
-                    <Text size="xs" c="grey">
-                      {room.roomId}
-                    </Text>
-                  </div>
-                  <div style={{ marginLeft: "auto", paddingLeft: "20px" }}>
-                    <ActionIcon
-                      onClick={(e: React.MouseEvent) => {
-                        e.stopPropagation();
-                        e.nativeEvent.stopImmediatePropagation();
-                        e.preventDefault();
-                        this.deleteRoom(room.roomId);
-                      }}
-                      color="red"
-                    >
-                      <IconTrash size={16} />
-                    </ActionIcon>
-                  </div>
-                </div>
-              </Menu.Item>
-            );
-          })}
-        </Menu.Dropdown>
-      </Menu>
-    );
-  }
-}
-
 export const TopBar = (props: {
   hideNewRoom?: boolean;
-  hideSignin?: boolean;
-  hideMyRooms?: boolean;
   roomTitle?: string;
   roomDescription?: string;
   roomTitleColor?: string;
   mediaTitle?: string; // self-host patch: title of the currently playing video
 }) => {
-  const context = useContext(MetadataContext);
   // self-host patch: wordmark follows the selected palette
   const { themeName } = useWpTheme();
   const palette = WP_THEMES[themeName] ?? WP_THEMES.emerald;
-  const subscribeButton = <SubscribeButton />;
   // ─── WP: now-playing title (center, marquee when overlong; desktop only) ───
   const titleWrapRef = useRef<HTMLDivElement>(null);
   const titleTextRef = useRef<HTMLDivElement>(null);
@@ -412,9 +279,6 @@ export const TopBar = (props: {
         >
           {/* self-host patch: Discord/GitHub links removed */}
           {!props.hideNewRoom && <NewRoomButton openNewTab />}
-          {!props.hideMyRooms && context.user && <ListRoomsButton />}
-          {subscribeButton}
-          {/* self-host patch: Sign in button removed (no Firebase auth on this build) */}
         </div>
         )}
       </div>

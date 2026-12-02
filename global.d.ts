@@ -6,7 +6,7 @@ type BooleanDict = Record<string, boolean>;
 type AnyDict = Record<string, any>;
 type PCDict = Record<string, RTCPeerConnection>;
 type HTMLVideoElementDict = Record<string, HTMLVideoElement>;
-type MediaType = "vbrowser" | "screenshare" | "video" | "youtube";
+type MediaType = "screenshare" | "video" | "youtube";
 
 interface User {
   id: string;
@@ -33,7 +33,6 @@ interface ChatMessageBase {
   cmd?: string;
   msg?: string;
   system?: boolean;
-  isSub?: boolean;
   replyToId?: string;
   replyToTimestamp?: string;
   replyToUserId?: string;
@@ -74,8 +73,6 @@ interface HostState {
   videoTS: number;
   subtitle: string;
   paused: boolean;
-  isVBrowserLarge: boolean;
-  controller?: string;
   playbackRate: number;
   loop: boolean;
 }
@@ -90,17 +87,9 @@ interface PersistentRoom {
   data: any;
 }
 
-interface LinkAccount {
-  accountname: string;
-  accountid: string;
-  discriminator: string;
-  kind: string;
-}
-
 interface ShardMetric {
   uptime: number;
   mem: number;
   roomCount: number;
   users: number;
-  vbWaiting: number;
 }

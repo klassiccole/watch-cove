@@ -1,7 +1,5 @@
 //@ts-expect-error
 import canAutoplay from "can-autoplay";
-import { MD5 } from "./md5";
-import firebase from "firebase/compat/app";
 import config from "../config";
 import { cyrb53 } from "./hash";
 import React from "react";
@@ -152,10 +150,6 @@ export const isFileShare = (input: string) => {
   return input.startsWith("fileshare://");
 };
 
-export const isVBrowser = (input: string) => {
-  return input.startsWith("vbrowser://");
-};
-
 export async function testAutoplay() {
   const result = await canAutoplay.video();
   return result.result;
@@ -296,7 +290,7 @@ export async function getMediaPathResults(
   return results.filter((res) => res.url);
 }
 
-// self-host patch: search the WatchPirate Archive for the URL-bar dropdown
+// self-host patch: search the WatchCove Archive for the URL-bar dropdown
 export async function getArchiveResults(
   query: string,
 ): Promise<SearchResult[]> {
@@ -465,24 +459,6 @@ export function calculateMedian(array: number[]): number {
     }
   }
   return 0;
-}
-
-export async function getUserImage(
-  user: firebase.User,
-): Promise<string | null> {
-  // Check if user has a Gravatar
-  const hash = user.email ? MD5.hash(user.email) : "";
-  if (user.email) {
-    const gravatar = `https://www.gravatar.com/avatar/${hash}?d=404&s=256`;
-    const response = await fetch(gravatar);
-    if (response.ok) {
-      return gravatar;
-    }
-  }
-  if (user.photoURL) {
-    return user.photoURL + "?height=256&width=256";
-  }
-  return `https://www.gravatar.com/avatar/${hash}?d=identicon`;
 }
 
 export const getFileName = (input: string) => {

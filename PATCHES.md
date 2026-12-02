@@ -1,4 +1,4 @@
-# WatchPirate — Self-Host Patch Inventory
+# WatchCove — Fork Patch Inventory
 
 Every intentional deviation from upstream `howardchung/watchparty`. All code changes are
 marked with `self-host patch` comments in-source — `grep -rn "self-host patch" src server`
@@ -142,7 +142,69 @@ Dockerfile uses `npm install` instead of `npm ci` (do not "fix" this back).
 ### Server (misc)
 - `/resolveTitle` — YouTube title for direct-hosted links
 - Socket transport `polling` fallback + relaxed ping timeouts (mobile join reliability)
-- Upstream `startVBrowser`/`stopVBrowser` plumbing untouched (button removed)
+
+## Phase 1.5: hosted-service feature removal (2026-12-02)
+
+Upstream features that only made sense for their hosted service are **deleted**, not
+just hidden. Rationale: watch-cove has no accounts, no billing, and screenshare
+replaces the virtual browser. If a future feature needs one of these, port the idea
+from upstream rather than reverting.
+
+Deleted client-side:
+- `VBrowser` components (`src/components/VBrowser/*`, `VBrowserModal`), `/create`
+  page, `Home` (already orphaned), `Discord` auth page, `LoginModal`, `ProfileModal`,
+  `SubscribeButton`, `SubscribeModal`, firebase init in `src/index.tsx` and
+  `src/config.ts`, `getUserImage`/`isVBrowser`/`MD5` in `src/utils`
+- `MetadataContext.user` retyped as plain `{uid, displayName?, photoURL?}` — a future
+  account service can populate it. `isSubscriber` is always true (no tiers).
+
+Deleted server-side:
+- `server/vm/*` (VM providers + pool logic), `vmWorker.ts`, vbrowser assignment /
+  queue / controller logic in `room.ts`, `CMD:startVBrowser`/`stopVBrowser`/
+  `changeController`/`CMD:uid` handlers, `REC:changeController`
+- `utils/firebase.ts`, `utils/stripe.ts`, `utils/getStats.ts`, `timeSeries.ts`,
+  `cleanup.ts`, `syncSubs.ts`, `discordBot.ts`
+- Endpoints: `/createRoom`, `/checkoutSub`, `/subSuccess`, `/manageSub`,
+  `/updateEmail`, `/deleteAccount`, `/metadata`, `/listRooms`, `/deleteRoom`,
+  `/linkAccount` (all), `/stats`, `/health/:metric`, `/timeSeries`; dev-only
+  `vmWorker` import; `release()` interval (vbrowser-only)
+- Config defaults for VBROWSER_*/VM_*/DO_/HETZNER_/SCW_/DOCKER_VM_*, STRIPE_,
+  DISCORD_*, FIREBASE_*, STATS_KEY, BETA_USER_EMAILS
+- package.json deps: `stripe`, `firebase-admin`, `discord.js`, `node-ssh`, `firebase`
+
+Kept intentionally (still wired to optional DATABASE_URL):
+- postgres room persistence, `setRoomOwner`/`setRoomState`, `/resolveRoom`,
+  `/roomData`, `socket.isSub` (always false), `ROOM_CAPACITY_SUB`,
+  `FREE_ROOM_LIMIT`/`SUBSCRIBER_ROOM_LIMIT` — revisit in Phase 2; `sql/` still
+  holds the schema (vbrowser/subscriber tables there are now unused)
+
+## Phase 1 audit notes (2026-12-02)
+
+Code-cleanup decisions, so future sessions don't re-litigate them:
+
+- **Naming**: package.json name is `watch-cove`; root component is `WatchCove`
+  (`src/index.tsx`). In-source patch banners stay `─── WP: <feature> ───` — short and
+  grep-friendly (`grep -rn "self-host patch" src server` is still the index). Don't
+  rename the banners; the marker text is load-bearing for the update-from-upstream workflow.
+- **Kept as-is (intentional)**: `localStorage` keys `watchparty-clientid`,
+  `watchparty-sessionid`, `watchparty-passwords`, `watchparty-setting`, and
+  `watchpirate-theme` — renaming them would silently wipe existing users' saved
+  settings. Also `window.watchparty.*` globals and `watchPartyYTPlayer` (broad,
+  zero-user-value rename — revisit only in a dedicated pass).
+- **Console log triage (2026-12-02)**: removed client-side per-message spam —
+  mediasoup `PUBLISH:`/`SUBSCRIBE:` info logs in `App.tsx` (~20), WebRTC signaling
+  `recv`/`send` dumps in `VideoChat.tsx`, `[DATA]` dump in `VBrowser/client.ts`,
+  raw Stripe session dump in `SubscribeButton.tsx`. Kept all `console.error`/
+  `console.warn` and all server-side logs (those are operational: VM lifecycle,
+  room load/release, feedback failures — useful in `pm2`/`journalctl`).
+  Remaining client `console.log`s are rare-path diagnostics (torrent init, YT
+  ready/retry, DASH/HLS live detection) — acceptable.
+- **Upstream TODOs (inherited, not ours)** — port candidates if ever relevant:
+  `room.ts` reverse-proxy IP (X-Real-IP), mediasoup permission check,
+  mediasoup user limits, owner-only password sends (×2), `server.ts` query-param
+  refactor (×2), `postgres.ts` compound conditions, `vm/*` provider edge cases.
+  All are upstream-hosted-service concerns; watch-cove's single-shard docker
+  deployment makes most of them moot. Do not delete — they document upstream intent.
 
 ## Backups
 

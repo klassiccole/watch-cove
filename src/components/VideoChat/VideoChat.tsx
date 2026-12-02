@@ -64,7 +64,6 @@ export class VideoChat extends React.Component<VideoChatProps> {
     if (!pc) {
       return;
     }
-    console.log("recv", from, data);
     if (msg.ice !== undefined) {
       pc.addIceCandidate(new RTCIceCandidate(msg.ice));
     } else if (msg.sdp && msg.sdp.type === "offer") {
@@ -246,7 +245,6 @@ export class VideoChat extends React.Component<VideoChatProps> {
   };
 
   sendSignal = async (to: string, data: any) => {
-    console.log("send", to, data);
     this.socket.emit("signal", { to, msg: data });
   };
 

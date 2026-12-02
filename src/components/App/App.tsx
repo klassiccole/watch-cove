@@ -22,7 +22,6 @@ import {
   getOrCreateClientId,
   getOrCreateSessionId,
   calculateMedian,
-  getUserImage,
   isYouTube,
   isMagnet,
   isHttp,
@@ -31,7 +30,6 @@ import {
   isFileShare,
   isDirectVideoUrl,
   pickSingleLargeFile,
-  isVBrowser,
   isDash,
   VIDEO_MAX_HEIGHT_CSS,
   softWhite,
@@ -40,7 +38,6 @@ import {
 import { generateName } from "../../utils/generateName";
 import { Chat } from "../Chat/Chat";
 import { TopBar } from "../TopBar/TopBar";
-import { VBrowser } from "../VBrowser/VBrowser";
 import { VideoChat } from "../VideoChat/VideoChat";
 import { getCurrentSettings } from "../Settings/LocalSettings";
 import { MultiStreamModal } from "../Modal/MultiStreamModal";
@@ -50,7 +47,6 @@ import { ThemeButton } from "../ThemeButton/ThemeButton"; // self-host patch: pa
 import { FeedbackButton } from "../FeedbackButton/FeedbackButton"; // self-host patch: "Found a problem?" report box
 import { NewRoomModalButton } from "../NewRoomButton/NewRoomModalButton"; // self-host patch: New Room is a square icon in the username row
 import { Controls } from "../Controls/Controls";
-import { VBrowserModal } from "../Modal/VBrowserModal";
 import { SettingsModal } from "../Settings/SettingsModal";
 import { ArchiveModal } from "../Archive/ArchiveModal"; // self-host patch
 import { ErrorModal } from "../Modal/ErrorModal";
@@ -60,7 +56,6 @@ import {
   isClientTranscodeSupported,
   type AudioTrackInfo,
 } from "../../utils/clientTranscode";
-import firebase from "firebase/compat/app";
 import { SubtitleModal } from "../Modal/SubtitleModal";
 import { HTML } from "./HTML";
 import { YouTube } from "./YouTube";
@@ -148,7 +143,6 @@ interface AppState {
   fullScreen: boolean;
   controlsTimestamp: number;
   watchOptions: SearchResult[];
-  isVBrowser: boolean;
   isAutoPlayable: boolean;
   downloaded: number;
   total: number;
@@ -163,18 +157,11 @@ interface AppState {
   overlayMsg: string;
   isErrorAuth: boolean;
   settings: Settings;
-  vBrowserResolution: string;
-  vBrowserQuality: string;
-  vBrowserTouchControls: boolean;
-  isVBrowserLarge: boolean;
   nonPlayableMedia: boolean;
   currentTab: string;
-  isSubscribeModalOpen: boolean;
-  isVBrowserModalOpen: boolean;
   isSubtitleModalOpen: boolean;
   isMultiSelectModalOpen: boolean;
   roomLock: string;
-  controller?: string;
   savedPasswords: StringDict;
   roomId: string;
   errorMessage: string;
@@ -228,7 +215,6 @@ export class App extends React.Component<AppProps, AppState> {
     fullScreen: false,
     controlsTimestamp: 0,
     watchOptions: [],
-    isVBrowser: false,
     isAutoPlayable: true,
     downloaded: 0,
     total: 0,
@@ -238,20 +224,12 @@ export class App extends React.Component<AppProps, AppState> {
     overlayMsg: "",
     isErrorAuth: false,
     settings: {},
-    vBrowserResolution: "1280x720@30",
-    vBrowserQuality: "1",
-    vBrowserTouchControls:
-      isMobile() || /Android|iPhone|iPad|iPod/i.test(navigator.userAgent),
-    isVBrowserLarge: false,
     nonPlayableMedia: false,
     currentTab:
       new URLSearchParams(window.location.search).get("tab") ?? "chat",
-    isSubscribeModalOpen: false,
-    isVBrowserModalOpen: false,
     isSubtitleModalOpen: false,
     isMultiSelectModalOpen: false,
     roomLock: "",
-    controller: "",
     roomId: "",
     savedPasswords: {},
     errorMessage: "",
@@ -345,13 +323,6 @@ export class App extends React.Component<AppProps, AppState> {
     this.loadSettings();
     this.loadYouTube();
     this.init();
-    if (config.VITE_FIREBASE_CONFIG) {
-      firebase.auth().onAuthStateChanged(async (user: firebase.User | null) => {
-        if (user) {
-          this.loadSignInData(user);
-        }
-      });
-    }
   }
 
   componentWillUnmount() {
@@ -433,7 +404,6 @@ export class App extends React.Component<AppProps, AppState> {
       });
       // Use the name in our state, generate one if empty
       this.updateName(this.state.myName || (await generateName()));
-      this.loadSignInData(this.context.user);
       // Re-join video chat if we were in it before the reconnection
       if (window.watchparty.ourStream) {
         socket.emit("CMD:joinVideo");
@@ -512,9 +482,6 @@ export class App extends React.Component<AppProps, AppState> {
     socket.on("REC:loop", (data: boolean) => {
       this.setState({ roomLoop: data });
     });
-    socket.on("REC:changeController", (data: string) => {
-      this.setState({ controller: data });
-    });
     socket.on("REC:host", async (data: HostState) => {
       let currentMedia = data.video || "";
       if (this.playingScreenShare() && !isScreenShare(currentMedia)) {
@@ -523,22 +490,11 @@ export class App extends React.Component<AppProps, AppState> {
       if (this.playingFileShare() && !isFileShare(currentMedia)) {
         this.stopPublishingLocalStream();
       }
-      if (this.playingVBrowser() && !isVBrowser(currentMedia)) {
-        this.stopVBrowser();
-      }
       if (this.playingScreenShare() && isScreenShare(currentMedia)) {
         // Ignore, it's probably a reconnection
         return;
       }
       if (this.playingFileShare() && isFileShare(currentMedia)) {
-        // Ignore, it's probably a reconnection
-        return;
-      }
-      if (
-        this.playingVBrowser() &&
-        this.getVBrowserHost() &&
-        isVBrowser(currentMedia)
-      ) {
         // Ignore, it's probably a reconnection
         return;
       }
@@ -551,10 +507,6 @@ export class App extends React.Component<AppProps, AppState> {
           roomPlaybackRate: data.playbackRate,
           loading: Boolean(data.video),
           nonPlayableMedia: false,
-          isVBrowserLarge: data.isVBrowserLarge,
-          vBrowserResolution: "1280x720@30",
-          vBrowserQuality: "1",
-          controller: data.controller,
           isLiveStream: false,
         },
         async () => {
@@ -586,18 +538,9 @@ export class App extends React.Component<AppProps, AppState> {
             this.Player().setPlaybackRate(data.playbackRate);
           }
 
-          if (
-            this.playingScreenShare() ||
-            this.playingFileShare() ||
-            this.playingVBrowser()
-          ) {
-            console.log(
-              "exiting REC:host since we are using webRTC (fileshare, screenshare, or vbrowser). Check setupRTCConnections()",
-            );
-            if (!(this.playingVBrowser() && !this.getVBrowserHost())) {
-              // Remove the loader unless we're waiting for a vbrowser
-              this.setLoadingFalse();
-            }
+          if (this.playingScreenShare() || this.playingFileShare()) {
+            // webRTC path; nothing more to load
+            this.setLoadingFalse();
             return;
           }
           if (this.usingYoutube() && !this.YouTubeInterface.isReady()) {
@@ -1000,32 +943,6 @@ export class App extends React.Component<AppProps, AppState> {
     this.setState({ settings });
   };
 
-  loadSignInData = async (user: firebase.User | undefined) => {
-    if (user && this.socket) {
-      // NOTE: firebase auth doesn't provide the actual first name data that individual providers (G/FB) do
-      // It's accessible at the time the user logs in but not afterward
-      // If we want accurate surname/given name we'll need to save that somewhere
-      const firstName = user.displayName?.split(" ")[0];
-      if (firstName) {
-        // Don't update the username if the user wants to customize their own
-        // Set a flag in localstorage so we only update this once, if the user changes name manually later we won't overwrite
-        // Clear the flag on logout
-        if (!window.localStorage.getItem("watchparty-loginname")) {
-          this.updateName(firstName);
-          window.localStorage.setItem(
-            "watchparty-loginname",
-            Date.now().toString(),
-          );
-        }
-      }
-      const userImage = await getUserImage(user);
-      if (userImage) {
-        this.updatePicture(userImage);
-      }
-      this.updateUid(user);
-    }
-  };
-
   loadYouTube = () => {
     // This code loads the IFrame Player API code asynchronously.
     const tag = document.createElement("script");
@@ -1310,7 +1227,7 @@ export class App extends React.Component<AppProps, AppState> {
   };
 
   startScreenShare = async (useMediaSoup: boolean) => {
-    if (navigator.mediaDevices.getDisplayMedia) {
+    if (navigator.mediaDevices?.getDisplayMedia) {
       const stream = await navigator.mediaDevices.getDisplayMedia({
         //@ts-expect-error
         video: { height: 720, logicalSurface: true },
@@ -1331,8 +1248,11 @@ export class App extends React.Component<AppProps, AppState> {
       });
     } else {
       // self-host patch: no confirm modal anymore — report unsupported browsers directly
+      // navigator.mediaDevices itself is undefined on insecure origins (plain HTTP),
+      // hence the optional chain above — otherwise this click dies silently.
       this.setState({
-        errorMessage: "Screenshare requires Chrome or Edge on desktop.",
+        errorMessage:
+          "Screenshare needs a secure context (HTTPS or localhost) and Chrome or Edge on desktop.",
       });
     }
   };
@@ -1352,7 +1272,6 @@ export class App extends React.Component<AppProps, AppState> {
 
         const socket = this.mediasoupPubSocket;
         socket?.on("connect", function () {
-          console.log("PUBLISH: connected to socket.io");
           resolve();
         });
         socket?.on("error", function (err) {
@@ -1378,11 +1297,8 @@ export class App extends React.Component<AppProps, AppState> {
 
     async function publish() {
       // --- get transport info ---
-      console.log("PUBLISH: --- createProducerTransport --");
       const params = await sendRequest("createProducerTransport", {});
-      console.log("PUBLISH: transport params:", params);
       producerTransport = device.createSendTransport(params);
-      console.log("PUBLISH: createSendTransport:", producerTransport);
 
       // --- join & start publish --
       producerTransport.on(
@@ -1394,7 +1310,6 @@ export class App extends React.Component<AppProps, AppState> {
           callback: () => void,
           errback: (error: Error) => void,
         ) => {
-          console.log("PUBLISH: --transport connect");
           sendRequest("connectProducerTransport", {
             dtlsParameters: dtlsParameters,
           })
@@ -1416,7 +1331,6 @@ export class App extends React.Component<AppProps, AppState> {
           callback: ({ id }: { id: string }) => void,
           errback: (error: Error) => void,
         ) => {
-          console.log("PUBLISH: --transport produce");
           try {
             const { id } = await sendRequest("produce", {
               transportId: producerTransport.id,
@@ -1473,7 +1387,6 @@ export class App extends React.Component<AppProps, AppState> {
     await connectSocket(mediasoupURL);
     // --- get capabilities --
     const data = await sendRequest("getRouterRtpCapabilities", {});
-    console.log("PUBLISH: getRouterRtpCapabilities:", data);
     await loadDevice(data);
     await publish();
   };
@@ -1491,7 +1404,6 @@ export class App extends React.Component<AppProps, AppState> {
         });
         const socket = this.mediasoupSubSocket;
         socket?.on("connect", function () {
-          console.log("SUBSCRIBE: connected to socket.io");
           resolve();
         });
         socket?.on("error", function (err) {
@@ -1499,7 +1411,6 @@ export class App extends React.Component<AppProps, AppState> {
           reject(err);
         });
         socket?.on("newProducer", async function (message) {
-          console.log("SUBSCRIBE: socket.io newProducer:", message);
           if (consumerTransport) {
             // start consume
             if (message.kind === "video") {
@@ -1561,23 +1472,17 @@ export class App extends React.Component<AppProps, AppState> {
     async function consumeAndResume(kind: string) {
       const consumer = await consume(consumerTransport, kind);
       if (consumer) {
-        console.log("SUBSCRIBE: -- track exist, consumer ready. kind=" + kind);
         if (kind === "video") {
-          console.log("SUBSCRIBE: -- resume kind=" + kind);
           sendRequest("resume", { kind: kind })
             .then(() => {
-              console.log("SUBSCRIBE: resume OK");
               return consumer;
             })
             .catch((err) => {
               console.error("SUBSCRIBE: resume ERROR:", err);
               return consumer;
             });
-        } else {
-          console.log("SUBSCRIBE: -- do not resume kind=" + kind);
         }
       } else {
-        console.log("SUBSCRIBE: -- no consumer yet. kind=" + kind);
         return null;
       }
     }
@@ -1600,7 +1505,6 @@ export class App extends React.Component<AppProps, AppState> {
       transport: MediasoupClient.types.Transport,
       trackKind: string,
     ) {
-      console.log("SUBSCRIBE: --start of consume --kind=" + trackKind);
       const { rtpCapabilities } = device;
       const data = await sendRequest("consume", {
         rtpCapabilities: rtpCapabilities,
@@ -1622,7 +1526,6 @@ export class App extends React.Component<AppProps, AppState> {
         });
 
         addRemoteTrack(consumer.track);
-        console.log("SUBSCRIBE: --end of consume");
         return consumer;
       } else {
         console.warn("SUBSCRIBE: ---remote producer NOT READY");
@@ -1631,11 +1534,8 @@ export class App extends React.Component<AppProps, AppState> {
     }
 
     async function subscribe() {
-      console.log("SUBSCRIBE: ---createConsumerTransport --");
       const params = await sendRequest("createConsumerTransport", {});
-      console.log("SUBSCRIBE: transport params:", params);
       consumerTransport = device.createRecvTransport(params);
-      console.log("SUBSCRIBE: createConsumerTransport:", consumerTransport);
 
       // --- join & start watching
       consumerTransport.on(
@@ -1647,7 +1547,6 @@ export class App extends React.Component<AppProps, AppState> {
           callback: () => void,
           errback: (err: Error) => void,
         ) => {
-          console.log("SUBSCRIBE: ---consumer transport connect");
           sendRequest("connectConsumerTransport", {
             dtlsParameters: dtlsParameters,
           })
@@ -1686,7 +1585,6 @@ export class App extends React.Component<AppProps, AppState> {
     await connectSocket();
     // --- get capabilities --
     const data = await sendRequest("getRouterRtpCapabilities", {});
-    console.log("getRouterRtpCapabilities:", data);
     await loadDevice(data);
     await subscribe();
   };
@@ -1818,19 +1716,6 @@ export class App extends React.Component<AppProps, AppState> {
     }
   };
 
-  startVBrowser = async (options: { size: string }) => {
-    this.socket.emit("CMD:startVBrowser", { options });
-  };
-
-  stopVBrowser = async () => {
-    this.socket.emit("CMD:stopVBrowser");
-  };
-
-  changeController = async (value: string | null) => {
-    // console.log(data);
-    this.socket.emit("CMD:changeController", value);
-  };
-
   sendSignalSS = async (to: string, data: any, sharer?: boolean) => {
     // console.log('sendSS', to, data);
     this.socket.emit("signalSS", { to, msg: data, sharer });
@@ -1858,20 +1743,8 @@ export class App extends React.Component<AppProps, AppState> {
     return isFileShare(this.state.roomMedia);
   };
 
-  playingVBrowser = () => {
-    return isVBrowser(this.state.roomMedia);
-  };
-
-  getVBrowserPass = () => {
-    return this.state.roomMedia.replace("vbrowser://", "").split("@")[0];
-  };
-
-  getVBrowserHost = () => {
-    return this.state.roomMedia.replace("vbrowser://", "").split("@")[1];
-  };
-
   isPauseDisabled = () => {
-    return this.playingScreenShare() || this.playingVBrowser();
+    return this.playingScreenShare();
   };
 
   // The duration of the media. For a live stream this is the live edge on the same timeline as the current time,
@@ -2074,14 +1947,8 @@ export class App extends React.Component<AppProps, AppState> {
     // Default: fullscreen the body (theater mode)
     let container = document.body as HTMLElement;
     if (bVideoOnly || isMobile()) {
-      const vBrowserParent = document.getElementById("leftVideoParent");
-      if (this.playingVBrowser() && vBrowserParent?.requestFullscreen) {
-        // vbrowser needs to fullscreen the control wrapper div
-        container = vBrowserParent;
-      } else {
-        // fullscreen just the video
-        container = this.Player().getVideoEl();
-      }
+      // fullscreen just the video
+      container = this.Player().getVideoEl();
     }
     if (
       !container.requestFullscreen &&
@@ -2161,12 +2028,6 @@ export class App extends React.Component<AppProps, AppState> {
     this.socket.emit("CMD:picture", url);
   };
 
-  updateUid = async (user: firebase.User) => {
-    const uid = user.uid;
-    const token = await user.getIdToken();
-    this.socket.emit("CMD:uid", { uid, token });
-  };
-
   getMediaDisplayName = (input?: string) => {
     if (!input) {
       return "";
@@ -2182,9 +2043,6 @@ export class App extends React.Component<AppProps, AppState> {
     if (input.startsWith("fileshare://")) {
       const sharer = this.state.participants.find((user) => user.isScreenShare);
       return this.state.nameMap[sharer?.id ?? ""] + "'s file";
-    }
-    if (input.startsWith("vbrowser://")) {
-      return "Virtual Browser" + (this.state.isVBrowserLarge ? "+" : "");
     }
     if (isMagnet(input)) {
       const magnetParsed = new URLSearchParams(input);
@@ -2359,12 +2217,6 @@ export class App extends React.Component<AppProps, AppState> {
             streams={this.state.fileSelection}
             setMedia={this.roomSetMedia}
             resetMultiSelect={this.resetMultiSelect}
-          />
-        )}
-        {this.state.isVBrowserModalOpen && (
-          <VBrowserModal
-            closeModal={() => this.setState({ isVBrowserModalOpen: false })}
-            startVBrowser={this.startVBrowser}
           />
         )}
         {this.state.isSubtitleModalOpen && (
@@ -2569,130 +2421,19 @@ export class App extends React.Component<AppProps, AppState> {
                           Stop Share
                         </Button>
                       )}
-                      {!this.localStreamToPublish &&
-                        !sharer &&
-                        !this.playingVBrowser() && (
-                          <Button
-                            className={styles.shareButton}
-                            color="grey" // self-host patch: grey (was blue/gold)
-                            disabled={!this.haveLock()}
-                            onClick={() => this.startScreenShare(false)} // self-host patch: start directly, no modal
-                            leftSection={isMobile() ? undefined : <IconScreenShare />}
-                          >
-                            {isMobile() ? <IconScreenShare /> : "Screenshare"}
-                          </Button>
-                        )}
-                        {/* self-host patch: VBrowser button removed (requires the hosted site's sign-in/VM infrastructure, unavailable here) */}
-                        {this.playingVBrowser() && (
-                        <>
-                          <Button
-                            color="red"
-                            disabled={!this.haveLock()}
-                            onClick={this.stopVBrowser}
-                            leftSection={<IconX />}
-                          >
-                            Stop VBrowser
-                          </Button>
-                          <Select
-                            leftSection={<IconKeyboardFilled />}
-                            value={this.state.controller}
-                            placeholder="No controller"
-                            clearable
-                            onChange={this.changeController}
-                            disabled={!this.haveLock()}
-                            data={this.state.participants.map((p) => ({
-                              label: this.state.nameMap[p.id] || p.id,
-                              value: p.id,
-                            }))}
-                          ></Select>
-                          <Select
-                            leftSection={<IconUserScreen />}
-                            disabled={!this.haveLock()}
-                            value={this.state.vBrowserResolution}
-                            onChange={(value) =>
-                              this.setState({
-                                vBrowserResolution: value!,
-                              })
-                            }
-                            data={[
-                              {
-                                label: "1080p (Plus only)",
-                                value: "1920x1080@30",
-                                disabled: !this.state.isVBrowserLarge,
-                              },
-                              {
-                                label: "720p",
-                                value: "1280x720@30",
-                              },
-                              {
-                                label: "576p",
-                                value: "1024x576@60",
-                              },
-                              {
-                                label: "486p",
-                                value: "864x486@60",
-                              },
-                              {
-                                label: "360p",
-                                value: "640x360@60",
-                              },
-                            ]}
-                          ></Select>
-                          <Select
-                            leftSection={<IconAntennaBars5 />}
-                            disabled={!this.haveLock()}
-                            value={this.state.vBrowserQuality}
-                            onChange={(value) => {
-                              this.setState({
-                                vBrowserQuality: value!,
-                              });
-                            }}
-                            data={[
-                              {
-                                label: "Eco (0.25x)",
-                                value: "0.25",
-                              },
-                              {
-                                label: "Low (0.5x)",
-                                value: "0.5",
-                              },
-                              {
-                                label: "Standard (1x)",
-                                value: "1",
-                              },
-                              {
-                                label: "High (1.5x)",
-                                value: "1.5",
-                              },
-                              {
-                                label: "Ultra (2x)",
-                                value: "2",
-                              },
-                            ]}
-                          ></Select>
-                          {this.state.controller === clientId && (
-                            <Button
-                              color={
-                                this.state.vBrowserTouchControls
-                                  ? "teal"
-                                  : "grey"
-                              }
-                              onClick={() =>
-                                this.setState({
-                                  vBrowserTouchControls:
-                                    !this.state.vBrowserTouchControls,
-                                })
-                              }
-                              leftSection={<IconDeviceMobile />}
-                            >
-                              Touch Controls
-                            </Button>
-                          )}
-                        </>
+                      {!this.localStreamToPublish && !sharer && (
+                        <Button
+                          className={styles.shareButton}
+                          color="grey" // self-host patch: grey (was blue/gold)
+                          disabled={!this.haveLock()}
+                          onClick={() => this.startScreenShare(false)} // self-host patch: start directly, no modal
+                          leftSection={isMobile() ? undefined : <IconScreenShare />}
+                        >
+                          {isMobile() ? <IconScreenShare /> : "Screenshare"}
+                        </Button>
                       )}
                       {!this.localStreamToPublish &&
-                        !sharer &&
-                        !this.playingVBrowser() && (
+                        !sharer && (
                           <Button
                             className={styles.shareButton}
                             color="grey" // self-host patch: grey (was violet/purple)
@@ -2887,11 +2628,6 @@ export class App extends React.Component<AppProps, AppState> {
                               }}
                             >
                               <Loader />
-                              <div>
-                                {this.playingVBrowser()
-                                  ? "Launching virtual browser. This can take up to a minute."
-                                  : ""}
-                              </div>
                             </div>
                           )}
                           {!this.state.loading && !this.state.roomMedia && (
@@ -2930,8 +2666,7 @@ export class App extends React.Component<AppProps, AppState> {
                                 color="blue" // self-host patch: gold (was red)
                                 title="It doesn't look like this is a media file!"
                               >
-                                Maybe you meant to launch a VBrowser if you're
-                                trying to visit a web page?
+                                Try a direct video, stream, or file URL.
                               </Alert>
                             )}
                         </div>
@@ -2951,43 +2686,21 @@ export class App extends React.Component<AppProps, AppState> {
                       allow="autoplay; encrypted-media"
                       src="https://www.youtube.com/embed/?enablejsapi=1&controls=0&rel=0&cc_load_policy=0" // self-host patch: captions off by default
                     />
-                    {this.playingVBrowser() &&
-                    this.getVBrowserPass() &&
-                    this.getVBrowserHost() ? (
-                      <VBrowser
-                        username={clientId}
-                        password={this.getVBrowserPass()}
-                        hostname={this.getVBrowserHost()}
-                        controlling={this.state.controller === clientId}
-                        resolution={this.state.vBrowserResolution}
-                        quality={this.state.vBrowserQuality}
-                        doPlay={this.localPlay}
-                        setResolution={(data: string) =>
-                          this.setState({ vBrowserResolution: data })
-                        }
-                        setQuality={(data: string) => {
-                          this.setState({ vBrowserQuality: data });
-                        }}
-                        isMobile={isMobile()}
-                        showTouchControls={this.state.vBrowserTouchControls}
-                      />
-                    ) : (
-                      <video
-                        style={{
-                          display:
-                            (this.usingNative() && !this.state.loading) ||
-                            this.state.fullScreen
-                              ? "block"
-                              : "none",
-                          width: "100%",
-                          maxHeight: VIDEO_MAX_HEIGHT_CSS,
-                        }}
-                        id="leftVideo"
-                        onEnded={(e) => this.onVideoEnded(e.currentTarget.src)}
-                        playsInline
-                        onClick={this.roomTogglePlay}
-                      ></video>
-                    )}
+                    <video
+                      style={{
+                        display:
+                          (this.usingNative() && !this.state.loading) ||
+                          this.state.fullScreen
+                            ? "block"
+                            : "none",
+                        width: "100%",
+                        maxHeight: VIDEO_MAX_HEIGHT_CSS,
+                      }}
+                      id="leftVideo"
+                      onEnded={(e) => this.onVideoEnded(e.currentTarget.src)}
+                      playsInline
+                      onClick={this.roomTogglePlay}
+                    ></video>
                     <div
                         style={{
                           color: softWhite,

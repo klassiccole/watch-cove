@@ -10,22 +10,12 @@ import { App } from "./components/App/App";
 import { Privacy, Terms, FAQ } from "./components/Pages/Pages";
 import { TopBar } from "./components/TopBar/TopBar";
 import { Footer } from "./components/Footer/Footer";
-import firebase from "firebase/compat/app";
-import "firebase/auth";
-import { serverPath, softWhite } from "./utils/utils";
-import { Create } from "./components/Create/Create";
-import { Discord } from "./components/Discord/Discord";
-import config from "./config";
+import { softWhite } from "./utils/utils";
 import { DEFAULT_STATE, MetadataContext } from "./MetadataContext";
 import { WpThemeProvider } from "./utils/themes"; // self-host patch: selectable palettes
 
 
 const Debug = lazy(() => import("./components/Debug/Debug"));
-
-const firebaseConfig = config.VITE_FIREBASE_CONFIG;
-if (firebaseConfig) {
-  firebase.initializeApp(JSON.parse(firebaseConfig));
-}
 
 // Redirect old-style URLs
 if (window.location.hash && window.location.pathname === "/") {
@@ -33,33 +23,8 @@ if (window.location.hash && window.location.pathname === "/") {
   window.location.href = "/watch/" + hashRoomId;
 }
 
-class WatchParty extends React.Component {
+class WatchCove extends React.Component {
   public state = DEFAULT_STATE;
-  async componentDidMount() {
-    if (firebaseConfig) {
-      firebase.auth().onAuthStateChanged(async (user: firebase.User | null) => {
-        if (user) {
-          // console.log(user);
-          this.setState({ user });
-          const token = await user.getIdToken();
-          const response = await window.fetch(
-            serverPath + `/metadata?uid=${user.uid}&token=${token}`,
-          );
-          const data = await response.json();
-          this.setState({
-            isSubscriber: data.isSubscriber,
-            streamPath: data.streamPath,
-            beta: data.beta,
-          });
-        }
-      });
-    } else {
-      // Firebase isn't set up so enable subscriber features
-      this.setState({
-        isSubscriber: true,
-      });
-    }
-  }
   render() {
     return (
       // <React.StrictMode>
@@ -71,13 +36,6 @@ class WatchParty extends React.Component {
               render={(props) => {
                 // self-host patch: skip landing page, go straight to room1
                 return <Redirect to="/watch/room1" />;
-              }}
-            />
-            <Route
-              path="/create"
-              exact
-              render={() => {
-                return <Create />;
               }}
             />
             <Route
@@ -109,9 +67,6 @@ class WatchParty extends React.Component {
               <FAQ />
               <Footer />
             </Route>
-            <Route path="/discord/auth" exact>
-              <Discord />
-            </Route>
             <Route path="/debug">
               <TopBar />
               <Suspense fallback={null}>
@@ -130,6 +85,6 @@ const root = createRoot(container!);
 root.render(
   // self-host patch: theme provider wraps the app (palettes selectable live)
   <WpThemeProvider>
-    <WatchParty />
+    <WatchCove />
   </WpThemeProvider>
 );

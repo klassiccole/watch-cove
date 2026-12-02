@@ -31,7 +31,6 @@ and marked in-source with `self-host patch` comments (`grep -rn "self-host patch
 - Plays, pauses, and seeks are synced to all watchers
 - Supports:
   - Screen sharing (full screen, browser tab or application)
-  - Launch a shared virtual browser in the cloud (similar to rabb.it)
   - Stream-your-own-file (optionally converted in your browser via WebCodecs, for formats browsers can't play)
   - Video files on the Internet (anything accessible via HTTP)
   - YouTube videos
@@ -40,6 +39,9 @@ and marked in-source with `self-host patch` comments (`grep -rn "self-host patch
 - Create separate rooms for users on demand
 - Text chat
 - Video chat
+
+Note: no accounts/subscriptions and no hosted virtual browsers — those hosted-service
+features of upstream were removed (see PATCHES.md, "Phase 1.5").
 
 ## Quick Start
 
@@ -70,26 +72,6 @@ After creating a **YouTube Data API V3** access, you can create an API key which
 
 After that restart your server to enable the YouTube API access on your server.
 
-### Firebase Config (user authentication)
-
-This project uses Firebase for authentication. This is used for user login, account management, subscriptions, and handling some features like room locking/permanence.
-
-To set up, create a new Firebase app (or reuse an old one) from [here](https://console.firebase.google.com/). After creating an application, click on the settings cog icon in the left menu next to "Project overview" and click on project settings. From there, scroll down, create a web application and copy the Firebase SDK configuration snippet JSON data.
-
-Next, you have to stringify it: `JSON.stringify(PASTE_CONFIG_HERE)` in your browser console, then add it to `VITE_FIREBASE_CONFIG` in your .env file.
-
-For server verification of accounts you'll also need `FIREBASE_ADMIN_SDK_CONFIG`, which you should do the same steps for.
-
-### Virtual Browser Setup
-
-This project supports creating virtual browsers (using https://github.com/m1k1o/neko) either on a cloud provider or with Docker containers. For development, Docker is easiest.
-
-- Install Docker: `curl -fsSL https://get.docker.com | sh`
-- Make sure you have an SSH key pair set up on the server (`id_rsa` in `~/.ssh` directory), if not, use `ssh-keygen`.
-- Configure `DOCKER_VM_HOST_SSH_USER` if `root` is not the correct user
-- Note: If your web client is not running on the same physical machine as the server, you will also need to configure `DOCKER_VM_HOST` to a publically-resolvable value (i.e. not localhost)
-- If you want to run managed instance pools (whether on cloud or with Docker), configure `VM_MANAGER_CONFIG` and run the vmWorker service.
-
 ### Room Persistence
 
 - Configure Postgres by adding DATABASE_URL to your .env file and then setting up the database schema
@@ -100,6 +82,6 @@ This project supports creating virtual browsers (using https://github.com/m1k1o/
 - React
 - TypeScript
 - Node.js
-- Redis
-- PostgreSQL
+- Redis (optional)
+- PostgreSQL (optional)
 - Docker

@@ -1,10 +1,6 @@
 import config from "./config.ts";
 import { Server, Socket } from "socket.io";
-import { getUser, validateUserToken } from "./utils/firebase.ts";
 import { redis, redisCount, redisCountDistinct } from "./utils/redis.ts";
-import { getIsSubscriberByUid } from "./utils/stripe.ts";
-import { type AssignedVM } from "./vm/base.ts";
-import { getStartOfDay } from "./utils/time.ts";
 import { postgres, updateObject, upsertObject } from "./utils/postgres.ts";
 import {
   fetchYoutubeVideo,
@@ -14,29 +10,14 @@ import {
 //@ts-expect-error
 import twitch from "twitch-m3u8";
 import { type QueryResult } from "pg";
-import { Docker } from "./vm/docker.ts";
-
-// Stateless pool instance to use for VMs if full management isn't needed
-let stateless: Docker | undefined = undefined;
-if (!config.VM_MANAGER_CONFIG) {
-  stateless = new Docker({
-    provider: "Docker",
-    isLarge: false,
-    region: "US",
-    limitSize: 0,
-    minSize: 0,
-    hostname: config.DOCKER_VM_HOST,
-  });
-}
-
-// Max number of vBrowsers a single user can have assigned at once
-const MAX_VBROWSERS_PER_USER = 2;
 
 // Extend the interface
 declare module "socket.io" {
   interface Socket {
     clientId: string;
     uid: string;
+    // Always false in watch-cove (no subscriptions); kept for the optional
+    // postgres room-persistence paths inherited from upstream.
     isSub: boolean;
   }
 }
@@ -52,7 +33,6 @@ export class Room {
   private chat: ChatMessage[] = [];
   private nameMap: StringDict = {};
   private pictureMap: StringDict = {};
-  public vBrowser: AssignedVM | undefined = undefined;
   public creator: string | undefined = undefined; // email of the user who created the room (just used for stats)
   public lock: string | undefined = undefined; // uid of the user who locked the room
   public playlist: PlaylistVideo[] = [];
@@ -68,18 +48,6 @@ export class Room {
   public isChatDisabled: boolean | undefined = undefined;
   public lastUpdateTime: Date = new Date();
   private preventTSUpdate = false;
-  // Not really a queue since there's no ordering, we just retry as long as this is set
-  // If we want a real queue then we need external processing of the jobs and a way to update the room from outside
-  public vBrowserQueue:
-    | {
-        roomId: string;
-        queueTime: Date;
-        isLarge: boolean;
-        region: string;
-        uid: string;
-        clientId: string;
-      }
-    | undefined = undefined;
 
   constructor(
     io: Server,
@@ -284,22 +252,6 @@ export class Room {
       on("CMD:picture", (data: unknown) =>
         this.changeUserPicture(socket, String(data)),
       );
-      on("CMD:uid", async (raw: unknown) => {
-        let data = raw as { uid: string; token: string };
-        // Called when the user logs in, sets the socket's auth state
-        if (!data || !data.uid || !data.token) {
-          return;
-        }
-        const decoded = await validateUserToken(data.uid, data.token);
-        if (decoded?.uid) {
-          // This socket is now confirmed to be this UID
-          socket.uid = decoded?.uid;
-        }
-        const isSubscriber = await getIsSubscriberByUid(decoded?.uid);
-        if (isSubscriber) {
-          socket.isSub = true;
-        }
-      });
       on("CMD:host", (data: unknown) => {
         validateLock() && this.startHosting(socket, String(data));
       });
@@ -334,15 +286,6 @@ export class Room {
       });
       on("CMD:userMute", (data: unknown) => this.setUserMute(socket, data));
       on("CMD:leaveScreenShare", () => this.leaveScreenSharing(socket));
-      on("CMD:startVBrowser", (data: unknown) => {
-        validateLock() && this.startVBrowser(socket, data);
-      });
-      on("CMD:stopVBrowser", () => {
-        validateLock() && this.stopVBrowser();
-      });
-      on("CMD:changeController", (data: unknown) => {
-        validateLock() && this.changeController(String(data));
-      });
       on("CMD:subtitle", (data: unknown) => {
         validateLock() && this.addSubtitles(String(data));
       });
@@ -414,7 +357,6 @@ export class Room {
       chat: this.chat,
       nameMap: abbrNameMap,
       pictureMap: abbrPictureMap,
-      vBrowser: this.vBrowser,
       lock: this.lock,
       creator: this.creator,
       playlist: this.playlist,
@@ -440,9 +382,6 @@ export class Room {
     }
     if (roomObj.pictureMap) {
       this.pictureMap = roomObj.pictureMap;
-    }
-    if (roomObj.vBrowser) {
-      this.vBrowser = roomObj.vBrowser;
     }
     if (roomObj.lock) {
       this.lock = roomObj.lock;
@@ -523,66 +462,8 @@ export class Room {
       subtitle: this.subtitle,
       playbackRate: this.playbackRate,
       paused: this.paused,
-      isVBrowserLarge: Boolean(this.vBrowser && this.vBrowser.large),
-      controller: this.vBrowser?.controllerClient,
       loop: this.loop,
     };
-  };
-
-  public stopVBrowserInternal = async () => {
-    const assignTime = this.vBrowser && this.vBrowser.assignTime;
-    const id = this.vBrowser?.id;
-    const provider = this.vBrowser?.provider;
-    const isLarge = this.vBrowser?.large ?? false;
-    const region = this.vBrowser?.region ?? "";
-    const uid = this.vBrowser?.creatorUID ?? "";
-    this.vBrowser = undefined;
-    this.cmdHost(null, "");
-    // Force a save because this might change in unattended rooms
-    this.lastUpdateTime = new Date();
-    this.saveRoom();
-    if (redis && assignTime) {
-      await redis.lpush("vBrowserSessionMS", Date.now() - assignTime);
-      await redis.ltrim("vBrowserSessionMS", 0, 19);
-    }
-
-    if (id) {
-      await this.releaseVM({ id, provider, large: isLarge, region });
-    }
-  };
-
-  // Give a VM back to the pool (or terminate it if we're running stateless)
-  private releaseVM = async (vm: {
-    id?: string;
-    provider?: string;
-    large?: boolean;
-    region?: string;
-  }) => {
-    if (!vm.id) {
-      return;
-    }
-    try {
-      if (stateless) {
-        await stateless.terminateVM(vm.id);
-      } else {
-        await fetch(
-          "http://localhost:" + config.VMWORKER_PORT + "/releaseVM",
-          {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              provider: vm.provider,
-              isLarge: vm.large ?? false,
-              region: vm.region ?? "",
-              id: vm.id,
-              roomId: this.roomId,
-            }),
-          },
-        );
-      }
-    } catch (e) {
-      console.warn(e);
-    }
   };
 
   private cmdHost = (socket: Socket | null, data: string) => {
@@ -607,8 +488,6 @@ export class Room {
     if (data === "") {
       this.playlistNext(null);
     }
-    // The room video is changing so remove room from vbrowser queue
-    this.vBrowserQueue = undefined;
     // Resend the roster (updates screenshare state etc)
     this.io.of(this.roomId).emit("roster", this.getRosterForApp());
   };
@@ -622,9 +501,6 @@ export class Room {
       timestamp: new Date().toISOString(),
       videoTS: socket?.clientId ? this.tsMap[socket.clientId] : undefined,
     };
-    if (socket?.isSub) {
-      chatWithTime.isSub = true;
-    }
     this.chat.push(chatWithTime);
     this.chat = this.chat.splice(-100);
     this.io.of(this.roomId).emit("REC:chat", chatWithTime);
@@ -650,13 +526,6 @@ export class Room {
   };
 
   private startHosting = async (socket: Socket, data: string) => {
-    if (this.vBrowser) {
-      socket.emit(
-        "errorMessage",
-        `Can't update the video while vbrowser is running`,
-      );
-      return;
-    }
     redisCount("urlStarts");
     if (config.STREAM_PATH && data?.startsWith(config.STREAM_PATH)) {
       redisCount("streamStarts");
@@ -1060,221 +929,6 @@ export class Room {
     }
     this.cmdHost(socket, "");
     this.io.of(this.roomId).emit("roster", this.getRosterForApp());
-  };
-
-  private startVBrowser = async (socket: Socket, raw: unknown) => {
-    const data = raw as {
-      options?: { size: string; region: string; provider: string };
-    };
-    if (!data) {
-      socket.emit("errorMessage", "Invalid vBrowser input");
-      return;
-    }
-    const { clientId, uid, isSub } = socket;
-    // Only one VM per room: a second start would leak whichever VM is assigned first
-    if (this.vBrowser || this.vBrowserQueue) {
-      socket.emit(
-        "errorMessage",
-        "A vBrowser is already running or starting in this room.",
-      );
-      return;
-    }
-    // these checks are skipped if firebase not provided
-    if (config.FIREBASE_ADMIN_SDK_CONFIG) {
-      // VMs are assigned per user, anonymous users can't get one
-      if (!uid) {
-        socket.emit(
-          "errorMessage",
-          "You must be logged in to start a vBrowser.",
-        );
-        return;
-      }
-      let user: Awaited<ReturnType<typeof getUser>> = null;
-      try {
-        user = await getUser(uid);
-      } catch (e) {
-        console.warn(e);
-        socket.emit("errorMessage", "Could not verify your account.");
-        return;
-      }
-      // Validate verified email if not a third-party auth provider
-      if (
-        user?.providerData?.[0]?.providerId === "password" &&
-        !user?.emailVerified
-      ) {
-        socket.emit(
-          "errorMessage",
-          "A verified email is required to start a VBrowser.",
-        );
-        return;
-      }
-
-      // Log the vbrowser creation by uid and clientid
-      if (redis) {
-        const expireTime = getStartOfDay() / 1000 + 86400;
-        if (clientId) {
-          const clientCount = await redis.zincrby(
-            "vBrowserClientIDs",
-            1,
-            clientId,
-          );
-          redis.expireat("vBrowserClientIDs", expireTime);
-          const clientMinutes = await redis.zincrby(
-            "vBrowserClientIDMinutes",
-            1,
-            clientId,
-          );
-          redis.expireat("vBrowserClientIDMinutes", expireTime);
-        }
-        if (uid) {
-          const uidCount = await redis.zincrby("vBrowserUIDs", 1, uid);
-          redis.expireat("vBrowserUIDs", expireTime);
-          const uidMinutes = await redis.zincrby("vBrowserUIDMinutes", 1, uid);
-          redis.expireat("vBrowserUIDMinutes", expireTime);
-          // TODO limit users based on client or uid usage
-        }
-      }
-      // check if the user already has a VM already in postgres
-      if (postgres) {
-        const { rows } = await postgres.query(
-          "SELECT count(1) from vbrowser WHERE uid = $1",
-          [uid],
-        );
-        if (Number(rows[0].count) >= MAX_VBROWSERS_PER_USER) {
-          socket.emit(
-            "errorMessage",
-            "There is already an active vBrowser for this user.",
-          );
-          return;
-        }
-      }
-    }
-    let isLarge = false;
-    let region = "";
-    // Check if user is subscriber or firebase not configured, if so allow sub options
-    if (isSub || !config.FIREBASE_ADMIN_SDK_CONFIG) {
-      isLarge = data.options?.size === "large";
-      if (data.options?.region) {
-        region = data.options?.region;
-      }
-    }
-
-    // Re-check: another start (or a host change) may have gotten in while we awaited above
-    if (this.vBrowser || this.vBrowserQueue) {
-      socket.emit(
-        "errorMessage",
-        "A vBrowser is already running or starting in this room.",
-      );
-      return;
-    }
-    redisCount("vBrowserStarts");
-    this.cmdHost(socket, "vbrowser://");
-    // Put the room in the vbrowser queue
-    const queue = {
-      roomId: this.roomId,
-      queueTime: new Date(),
-      isLarge,
-      region,
-      uid,
-      clientId,
-    };
-    this.vBrowserQueue = queue;
-    try {
-      // Check if a vbrowser is available
-      // Keep going only while this request is still the active one. Stopping the vBrowser,
-      // changing the video or starting another one replaces/clears the queue entry.
-      while (this.vBrowserQueue === queue) {
-        const { queueTime, isLarge, region, uid, roomId, clientId } = queue;
-        let assignment: AssignedVM | undefined = undefined;
-        try {
-          if (stateless) {
-            const pass = crypto.randomUUID();
-            const id = await stateless.startVM(pass);
-            assignment = {
-              ...(await stateless.getVM(id)),
-              pass,
-              assignTime: Date.now(),
-            };
-          } else {
-            const resp = await fetch(
-              "http://localhost:" + config.VMWORKER_PORT + "/assignVM",
-              {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
-                  isLarge,
-                  region,
-                  uid,
-                  roomId,
-                }),
-              },
-            );
-            if (resp.ok) {
-              assignment = await resp.json();
-            }
-          }
-        } catch (e) {
-          console.warn(e);
-        }
-        if (this.vBrowserQueue !== queue) {
-          // The request was cancelled while we were waiting for the VM, don't leak it
-          if (assignment) {
-            await this.releaseVM(assignment);
-          }
-          return;
-        }
-        if (assignment) {
-          this.vBrowser = assignment;
-          this.vBrowser.controllerClient = clientId;
-          this.vBrowser.creatorUID = uid;
-          this.vBrowser.creatorClientID = clientId;
-          const assignEnd = Date.now();
-          const assignElapsed = assignEnd - Number(queueTime);
-          try {
-            await redis?.lpush("vBrowserStartMS", assignElapsed);
-            await redis?.ltrim("vBrowserStartMS", 0, 19);
-          } catch (e) {
-            // Metrics only, must not prevent the room from getting its VM
-            console.warn(e);
-          }
-          console.log(
-            "[ASSIGN] %s to %s in %s",
-            assignment.provider + ":" + assignment.id,
-            roomId,
-            assignElapsed + "ms",
-          );
-          // Also clears the queue, which ends the loop
-          this.cmdHost(
-            null,
-            "vbrowser://" + this.vBrowser.pass + "@" + this.vBrowser.host,
-          );
-        }
-        await new Promise((resolve) => setTimeout(resolve, 1000));
-      }
-    } finally {
-      // Never leave a stale queue entry behind, it would block future starts
-      if (this.vBrowserQueue === queue) {
-        this.vBrowserQueue = undefined;
-      }
-    }
-  };
-
-  private stopVBrowser = async () => {
-    if (!this.vBrowser && this.video !== "vbrowser://") {
-      return;
-    }
-    await this.stopVBrowserInternal();
-    redisCount("vBrowserTerminateManual");
-  };
-
-  private changeController = (data: string) => {
-    if (data && data.length > 100) {
-      return;
-    }
-    if (this.vBrowser) {
-      this.vBrowser.controllerClient = data;
-      this.io.of(this.roomId).emit("REC:changeController", data);
-    }
   };
 
   private addSubtitles = async (data: string) => {
