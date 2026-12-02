@@ -1,53 +1,68 @@
 // ─── WP: YouTube results grid ──────────────────────────────────────────────
-// self-host patch (issue #6): full-screen tile grid for YouTube searches.
-// Shows 50 results per page and lazy-loads the next page only when the user
-// scrolls near the bottom, so the app stays fast: one API call at a time,
-// lazy-decoded thumbnails, and nothing rendered until the grid is opened.
+// self-host patch (issue #6): tile-grid screen for YouTube searches. Shows 50
+// results per page and lazy-loads the next page only when the user scrolls
+// near the bottom, so the app stays fast: one API call at a time, lazy-decoded
+// thumbnails, and nothing fetched until the grid is opened. Has its own search
+// box, so it doubles as a browse window when opened without a query.
 import React, { useEffect, useRef, useState } from "react";
-import { Button, Loader, Modal, Text, ActionIcon } from "@mantine/core";
-import { IconPlus, IconSearchOff } from "@tabler/icons-react";
-import { decodeEntities, getYouTubeResultsPage } from "../../utils/utils";
+import { ActionIcon, Loader, Modal, Text, TextInput } from "@mantine/core";
+import { IconPlus, IconSearch, IconSearchOff } from "@tabler/icons-react";
+import { debounce, decodeEntities, getYouTubeResultsPage } from "../../utils/utils";
+// SearchResult is an ambient global type (global.d.ts)
 
 export const YouTubeGrid = (props: {
-  query: string;
+  query?: string;
   setMedia: (value: string) => void;
   playlistAdd: (value: string) => void;
   onClose: () => void;
 }) => {
+  // The query actually searched (drives fetching); `searchInput` mirrors the box
+  const [searchQuery, setSearchQuery] = useState(props.query ?? "");
+  const [searchInput, setSearchInput] = useState(props.query ?? "");
   const [items, setItems] = useState<SearchResult[]>([]);
   const [nextPageToken, setNextPageToken] = useState<string | undefined>();
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const sentinelRef = useRef<HTMLDivElement | null>(null);
-  // Guards against firing another page request while one is already running,
-  // or re-running the first page on re-renders
+  // Guards against firing another page request while one is already running
   const nextPageTokenRef = useRef<string | undefined>();
   const fetchingRef = useRef(false);
+  // Bump per new search; late responses from an older query are discarded
+  const requestRef = useRef(0);
+
+  const runSearch = async (q: string) => {
+    if (!q) {
+      // Empty = browse mode: nothing to fetch until the user types
+      setItems([]);
+      setNextPageToken(undefined);
+      nextPageTokenRef.current = undefined;
+      setLoading(false);
+      return;
+    }
+    const reqId = ++requestRef.current;
+    setLoading(true);
+    try {
+      const page = await getYouTubeResultsPage(q);
+      if (reqId !== requestRef.current) {
+        return; // a newer search superseded this one
+      }
+      setItems(page.items);
+      setNextPageToken(page.nextPageToken);
+      nextPageTokenRef.current = page.nextPageToken;
+    } finally {
+      if (reqId === requestRef.current) {
+        setLoading(false);
+      }
+    }
+  };
 
   useEffect(() => {
-    let cancelled = false;
-    setItems([]);
-    setNextPageToken(undefined);
-    nextPageTokenRef.current = undefined;
-    setLoading(true);
-    (async () => {
-      try {
-        const page = await getYouTubeResultsPage(props.query);
-        if (!cancelled) {
-          setItems(page.items);
-          setNextPageToken(page.nextPageToken);
-          nextPageTokenRef.current = page.nextPageToken;
-        }
-      } finally {
-        if (!cancelled) {
-          setLoading(false);
-        }
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [props.query]);
+    runSearch(searchQuery);
+  }, [searchQuery]);
+
+  const debouncedSetSearch = debounce((value: string) => {
+    setSearchQuery(value);
+  }, 500);
 
   // Infinite scroll: observe a sentinel under the grid; when it becomes
   // visible, fetch the next page (one at a time)
@@ -56,13 +71,14 @@ export const YouTubeGrid = (props: {
       (entries) => {
         if (
           entries.some((entry) => entry.isIntersecting) &&
+          searchQuery &&
           nextPageTokenRef.current &&
           !fetchingRef.current
         ) {
           const token = nextPageTokenRef.current;
           fetchingRef.current = true;
           setLoadingMore(true);
-          getYouTubeResultsPage(props.query, token)
+          getYouTubeResultsPage(searchQuery, token)
             .then((page) => {
               setItems((prev) => [...prev, ...page.items]);
               setNextPageToken(page.nextPageToken);
@@ -80,7 +96,7 @@ export const YouTubeGrid = (props: {
       observer.observe(sentinelRef.current);
     }
     return () => observer.disconnect();
-  }, [props.query, loading]);
+  }, [searchQuery, loading]);
   // self-host patch: depends on `loading` too — the sentinel only exists after the
   // first page renders, so an observer attached at mount would target null and
   // infinite scroll would never fire
@@ -90,10 +106,24 @@ export const YouTubeGrid = (props: {
       opened
       centered
       onClose={props.onClose}
-      title={"YouTube results — " + props.query}
+      title={searchQuery ? "YouTube results — " + searchQuery : "Browse YouTube"}
       size="min(95vw, 1200px)"
       styles={{ content: { maxHeight: "85vh" } }}
     >
+      {/* Built-in search: refine without leaving the grid, or start a search
+          when the window was opened empty */}
+      <TextInput
+        placeholder="Search YouTube…"
+        value={searchInput}
+        onChange={(e) => {
+          const value = e.currentTarget.value;
+          setSearchInput(value);
+          debouncedSetSearch(value);
+        }}
+        leftSection={<IconSearch size={18} />}
+        autoFocus={!searchQuery}
+        mb="sm"
+      />
       {loading ? (
         <div style={{ display: "flex", justifyContent: "center", padding: 40 }}>
           <Loader />
@@ -110,7 +140,9 @@ export const YouTubeGrid = (props: {
           }}
         >
           <IconSearchOff size={32} />
-          <Text>No results</Text>
+          <Text>
+            {searchQuery ? "No results" : "Type above to search YouTube"}
+          </Text>
         </div>
       ) : (
         <>
@@ -119,7 +151,7 @@ export const YouTubeGrid = (props: {
           <div
             style={{
               overflowY: "auto",
-              maxHeight: "calc(85vh - 110px)",
+              maxHeight: "calc(85vh - 160px)",
               display: "grid",
               gridTemplateColumns: "repeat(auto-fill, minmax(180px, 1fr))",
               gap: "12px",
@@ -233,15 +265,6 @@ export const YouTubeGrid = (props: {
           </div>
         </>
       )}
-      {/* Set-media happens on tile click; this button is only a hint for keyboard users */}
-      <Button
-        variant="subtle"
-        fullWidth
-        mt="xs"
-        onClick={props.onClose}
-      >
-        Close
-      </Button>
     </Modal>
   );
 };
