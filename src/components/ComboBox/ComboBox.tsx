@@ -10,6 +10,7 @@ import {
 } from "../../utils/utils";
 import { examples } from "../../utils/examples";
 import ChatVideoCard from "../ChatVideoCard/ChatVideoCard";
+import { YouTubeGrid } from "../YouTubeGrid/YouTubeGrid"; // self-host patch: tile-grid results screen (issue #6) — opens via Enter on a text query
 import { IconLink, IconX } from "@tabler/icons-react";
 import {
   ActionIcon,
@@ -31,6 +32,9 @@ type ComboBoxState = {
   inputMedia?: string;
   items: SearchResult[];
   loading: boolean;
+  // self-host patch (issue #6): the tile-grid results screen. Holds the query it
+  // was opened with, so the field's blur-clearing doesn't affect it
+  gridQuery?: string;
 };
 
 export class ComboBox extends React.Component<ComboBoxProps, ComboBoxState> {
@@ -108,6 +112,16 @@ export class ComboBox extends React.Component<ComboBoxProps, ComboBoxState> {
     this.setState({ inputMedia: value }, this.debouncedSearch);
   };
 
+  // self-host patch (issue #6): open the tile-grid results screen for a text
+  // query (URLs/magnets play directly, they aren't searches). Triggered by Enter
+  // on a text query; the ✕ button stays untouched
+  openGrid = (query?: string) => {
+    const q = query ?? this.state.inputMedia ?? "";
+    if (q && !isHttp(q) && !isMagnet(q)) {
+      this.setState({ gridQuery: q, inputMedia: undefined, items: [] });
+    }
+  };
+
   render() {
     const { roomMedia: currentMedia, getMediaDisplayName } = this.props;
     const renderOption: AutocompleteProps["renderOption"] = ({ option }) => {
@@ -129,6 +143,7 @@ export class ComboBox extends React.Component<ComboBoxProps, ComboBoxState> {
       );
     };
     return (
+      <>
       <Autocomplete
         maxDropdownHeight={400}
         style={{ width: "100%" }}
@@ -164,8 +179,17 @@ export class ComboBox extends React.Component<ComboBoxProps, ComboBoxState> {
         }}
         onKeyDown={(e: any) => {
           if (e.key === "Enter") {
-            this.setMediaAndClose(this.state.inputMedia ?? "");
+            // self-host patch (issue #6): Enter on a text query opens the tile-grid
+            // results screen; URLs/magnets still play directly. Capture the query
+            // BEFORE blur() — blurring wipes inputMedia via onBlur, so reading it
+            // afterwards silently no-ops the grid
+            const query = this.state.inputMedia ?? "";
             e.target.blur();
+            if (query && !isHttp(query) && !isMagnet(query)) {
+              this.setState({ gridQuery: query, inputMedia: undefined, items: [] });
+            } else {
+              this.setMediaAndClose(query);
+            }
           }
         }}
         rightSection={
@@ -188,6 +212,16 @@ export class ComboBox extends React.Component<ComboBoxProps, ComboBoxState> {
         data={this.state.items.map((item) => item.url)}
         filter={({ options }) => options}
       />
+      {/* self-host patch (issue #6): tile-grid results screen */}
+      {this.state.gridQuery !== undefined && (
+        <YouTubeGrid
+          query={this.state.gridQuery}
+          setMedia={this.props.roomSetMedia}
+          playlistAdd={this.props.playlistAdd}
+          onClose={() => this.setState({ gridQuery: undefined })}
+        />
+      )}
+    </>
     );
   }
 }

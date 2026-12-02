@@ -349,6 +349,24 @@ export async function getYouTubeResults(
   return data.map((d: any) => ({ ...d, type: "youtube" }));
 }
 
+// self-host patch (issue #6): one page of YouTube results for the tile grid.
+// Returns the API's nextPageToken so the grid can keep loading as the user scrolls.
+export async function getYouTubeResultsPage(
+  query: string,
+  pageToken?: string,
+): Promise<{ items: SearchResult[]; nextPageToken?: string }> {
+  const params = new URLSearchParams({ q: query, maxResults: "50" });
+  if (pageToken) {
+    params.set("pageToken", pageToken);
+  }
+  const response = await fetch(serverPath + "/youtubeSearchPage?" + params);
+  const data = await response.json();
+  return {
+    items: (data.items ?? []).map((d: any) => ({ ...d, type: "youtube" })),
+    nextPageToken: data.nextPageToken,
+  };
+}
+
 export async function openFileSelector(accept?: string) {
   return new Promise<FileList | null>((resolve) => {
     // Create an input element
