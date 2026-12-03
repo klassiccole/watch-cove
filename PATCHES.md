@@ -124,7 +124,21 @@ Dockerfile uses `npm install` instead of `npm ci` (do not "fix" this back).
   requests; the default Node/undici UA works (documented in `server/utils/kick.ts`)
 
 ### Chat
+- Chat column never clips on narrow windows: `.leftColumn` got `min-width: 0` so the
+  player column shrinks (video letterboxes via object-fit) instead of the flex row
+  overflowing and cutting the chat column (400px wide) offscreen (horizontal
+  scrollbar; chat briefly narrowed to 350, reverted to 400 by user preference —
+  the fluid panels below make the width non-critical).
+  Previous attempt had fixed the video sizing inside its column but not the column's
+  flex min-width — that was the actual culprit
+- Follow-up: with the column shrinkable, the buttons row's right end (Transcode,
+  which had flexShrink: 0, then the chat-toggle arrow) got clipped instead —
+  `.buttonsRow` now wraps (`flex-wrap: wrap`; `.shareButton` min-width keeps wrapped
+  rows neat) and Transcode lost its flexShrink: 0. Arrow to close chat always reachable
 - Emoji picker loads the full bundled emoji set (`init({ data })`, no CDN)
+- Emoji picker + GIF panel are fluid-width (100% of the chat column) — fixed widths
+  (emoji-mart default, GIF 380px) bled past the column edge when the column was
+  narrower than the panel
 - GIF search panel (Giphy proxy), GIF button left of emoji, sends inline images;
   image-only messages hide the raw URL text
 

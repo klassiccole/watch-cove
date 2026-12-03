@@ -31,7 +31,7 @@ import {
   isDirectVideoUrl,
   pickSingleLargeFile,
   isDash,
-  VIDEO_MAX_HEIGHT_CSS,
+  // VIDEO_MAX_HEIGHT_CSS no longer used: video fills its player area (self-host patch)
   softWhite,
   getSavedPasswords,
 } from "../../utils/utils";
@@ -177,6 +177,7 @@ interface AppState {
   archiveOpen: boolean; // self-host patch
   pendingMedia?: string; // self-host patch: queued-jump confirmation
   volumePos: number; // self-host patch: slider position (single source of truth in App state)
+  userMuted: boolean; // self-host patch: the user's mute intent (survives play events + resyncs)
   // Audio tracks of the file being converted on this device, and which one is playing
   audioTracks: AudioTrackInfo[] | undefined;
   audioTrackId: number | undefined;
@@ -248,6 +249,7 @@ export class App extends React.Component<AppProps, AppState> {
     archiveOpen: false, // self-host patch
     pendingMedia: undefined as string | undefined, // self-host patch: queued-jump confirmation
     volumePos: this.getSavedVolumePos(), // self-host patch
+    userMuted: false, // self-host patch
     audioTracks: undefined,
     audioTrackId: undefined,
   };
@@ -482,9 +484,13 @@ export class App extends React.Component<AppProps, AppState> {
           // branch toggles — a new <video> starts at browser-default volume 1.0, so
           // re-apply the room member's current volume on every media load
           leftVideo.volume = this.state.volumePos * this.state.volumePos;
+          // self-host patch: preserve the user's mute intent across media (re)loads —
+          // a fresh/re-synced element would otherwise come back unmuted (issue #13)
+          leftVideo.muted = this.state.userMuted;
           const iphoneAudio = document.getElementById("iPhoneAudio") as HTMLAudioElement;
           if (iphoneAudio) {
             iphoneAudio.volume = this.state.volumePos * this.state.volumePos;
+            iphoneAudio.muted = this.state.userMuted;
           }
 
           // Stop all players
@@ -923,6 +929,8 @@ export class App extends React.Component<AppProps, AppState> {
             this.YouTubeInterface = new YouTube(ytPlayer);
             // self-host patch: default/remembered volume (YouTube uses 0-100)
             this.YouTubeInterface.setVolume(this.state.volumePos * this.state.volumePos);
+            // self-host patch: also restore mute intent on a freshly created YT player (issue #13)
+            this.YouTubeInterface.setMute(this.state.userMuted);
             this.setState({ loading: false });
             // We might have failed to play YT originally, ask for the current video again
             if (this.usingYoutube()) {
@@ -1703,7 +1711,11 @@ export class App extends React.Component<AppProps, AppState> {
           console.log("auto-muting to allow autoplay or screenshare host");
           this.localSetMute(true);
         } else {
-          this.localSetMute(false);
+          // self-host patch: restore the user's mute intent instead of forcing
+          // unmute — a forced localSetMute(false) here unmuted anyone who had
+          // muted, on every play event (tab resync, another viewer pressing
+          // play, etc.) — issue #13
+          this.localSetMute(this.state.userMuted);
         }
         try {
           await this.Player().playVideo();
@@ -1724,6 +1736,9 @@ export class App extends React.Component<AppProps, AppState> {
   };
 
   localSetMute = (muted: boolean) => {
+    // self-host patch: remember the mute intent so play events / resyncs can
+    // restore it (issue #13)
+    this.setState({ userMuted: muted });
     this.Player().setMute(muted);
     this.refreshControls();
   };
@@ -2447,7 +2462,10 @@ export class App extends React.Component<AppProps, AppState> {
                             }
                             this.setConvertEnabled(!this.state.convertEnabled);
                           }}
-                          style={{ flexShrink: 0, alignSelf: "center" }}
+                          // self-host patch: flexShrink: 0 removed — with a narrow window
+                          // (chat column open) it clipped this button and the chat-toggle
+                          // arrow behind it; .buttonsRow now wraps instead
+                          style={{ alignSelf: "center" }}
                         >
                           {isMobile() ? <IconCpu /> : "Transcode"}
                         </Button>
@@ -2504,22 +2522,30 @@ export class App extends React.Component<AppProps, AppState> {
                     )}
                     {(this.state.loading ||
                       !this.state.roomMedia ||
-                      this.state.nonPlayableMedia) &&
-                      !this.state.isLiveStream && (
-                        <div
-                          id="loader"
-                          className={`${styles.videoContent} ${styles.flexCenter}`}
-                        >
-                          {this.state.loading && (
-                            <div
-                              className={styles.flexCenter}
-                              style={{
-                                flexDirection: "column",
-                              }}
-                            >
-                              <Loader />
-                            </div>
-                          )}
+                      this.state.nonPlayableMedia) && (
+                      // self-host patch: also show while a live stream is starting.
+                      // hls.js sets isLiveStream within ~1s (LEVEL_LOADED), but the
+                      // manifest/segments can take several more seconds through the
+                      // proxy — previously the spinner vanished for that whole gap.
+                      <div
+                        id="loader"
+                        className={`${styles.videoContent} ${styles.flexCenter}`}
+                      >
+                        {this.state.loading && (
+                          <div
+                            className={styles.flexCenter}
+                            style={{
+                              flexDirection: "column",
+                            }}
+                          >
+                            <Loader />
+                            {this.state.isLiveStream && (
+                              <div style={{ marginTop: 8, fontSize: 12, color: softWhite }}>
+                                Loading live stream…
+                              </div>
+                            )}
+                          </div>
+                        )}
                           {!this.state.loading && !this.state.roomMedia && (
                             // self-host patch: themed box + logo between the messages (was yellow Alert)
                             <Alert color="blue" style={{ maxWidth: 480 }}>
@@ -2583,8 +2609,15 @@ export class App extends React.Component<AppProps, AppState> {
                           this.state.fullScreen
                             ? "block"
                             : "none",
+                        // self-host patch: fill the player area instead of sizing by
+                        // aspect ratio (old maxHeight guess left a dead gap above the
+                        // video). Content letterboxes centered on black; the player
+                        // box always scales with the column, including when the chat
+                        // column takes its 400px.
                         width: "100%",
-                        maxHeight: VIDEO_MAX_HEIGHT_CSS,
+                        height: "100%",
+                        objectFit: "contain",
+                        background: "#000",
                       }}
                       id="leftVideo"
                       onEnded={(e) => this.onVideoEnded(e.currentTarget.src)}

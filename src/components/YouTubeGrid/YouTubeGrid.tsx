@@ -148,6 +148,7 @@ export const YouTubeGrid = (props: {
       >
         <TextInput
           style={{ width: "100%" }}
+          autoComplete="off"
           placeholder="Search YouTube…"
           value={searchInput}
           onChange={(e) => {

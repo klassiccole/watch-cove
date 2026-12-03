@@ -171,7 +171,12 @@ export class ComboBox extends React.Component<ComboBoxProps, ComboBoxState> {
         onMouseDown={(e: any) => e.preventDefault()}
         onClick={(e: any) => {
           e.stopPropagation();
-          const query = this.state.inputMedia ?? "";
+          // self-host patch: untouched field = replay the current media;
+          // typed text (even if it looks like a URL) is used as-is
+          const query =
+            this.state.inputMedia !== undefined
+              ? this.state.inputMedia
+              : currentMedia ?? "";
           if (query && (isHttp(query) || isMagnet(query))) {
             this.setMediaAndClose(query); // URLs/magnets play directly
           } else {
@@ -184,6 +189,9 @@ export class ComboBox extends React.Component<ComboBoxProps, ComboBoxState> {
       <Autocomplete
         maxDropdownHeight={400}
         style={{ width: "100%" }}
+        // self-host patch: the browser's own autofill dropdown otherwise offers
+        // previously-pasted page URLs here — this field is for media URLs only
+        autoComplete="off"
         disabled={this.props.disabled}
         onChange={this.onChange}
         onFocus={(e: any) => {

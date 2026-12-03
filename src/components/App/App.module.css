@@ -26,6 +26,14 @@
   justify-content: center;
 }
 
+/* self-host patch: buttons row wraps when the window is narrow (chat column
+   takes its 400px) instead of clipping the right-most buttons (Transcode) and
+   the chat-toggle arrow. With .shareButton's min-width the wrapped rows stay
+   neat: full-width buttons, no horizontal scrollbar. */
+.buttonsRow {
+  flex-wrap: wrap;
+}
+
 .mobileStack {
   display: flex;
   gap: 4px;
@@ -43,6 +51,11 @@
 
 .leftColumn {
   flex-grow: 1;
+  /* self-host patch: allow the player column to shrink below its content's
+     intrinsic width (a <video>'s intrinsic size is huge, e.g. 1920px). Without
+     min-width: 0 the flex row overflows on narrow windows and clips the chat
+     column; the video letterboxes itself via object-fit: contain anyway. */
+  min-width: 0;
 }
 
 .rightColumn {

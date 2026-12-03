@@ -354,12 +354,15 @@ export class Chat extends React.Component<ChatProps> {
         {this.state.isPickerOpen && (
           <div
             className={styles.floatingPanel} // self-host patch: mobile anchors this under the top input
-            style={{ position: "absolute", bottom: "60px" }}
+            // self-host patch: fluid width — fixed emoji-picker width bled past the
+            // narrower (350px) chat column
+            style={{ position: "absolute", bottom: "60px", width: "100%" }}
           >
             <Picker
               theme="dark"
               previewPosition="none"
               maxFrequentRows={1}
+              style={{ width: "100%" }}
               onEmojiSelect={this.addEmoji}
               onClickOutside={() => this.setState({ isPickerOpen: false })}
             />
@@ -373,7 +376,9 @@ export class Chat extends React.Component<ChatProps> {
               position: "absolute",
               bottom: "60px",
               right: 0,
-              width: 380,
+              // self-host patch: fluid width — 380px was wider than the 350px chat
+              // column, so the panel bled past / got clipped by the column edge
+              width: "100%",
               maxHeight: 360,
               background: "#1a1a1a",
               border: "1px solid #333",
