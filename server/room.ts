@@ -8,6 +8,7 @@ import {
 } from "./utils/youtube.ts";
 //@ts-expect-error
 import twitch from "twitch-m3u8";
+import { getKickChannel } from "./utils/kick.ts"; // self-host patch: Kick live streams
 
 // Extend the interface
 declare module "socket.io" {
@@ -372,6 +373,42 @@ export class Room {
     this.io.of(this.roomId).emit("REC:pictureMap", this.pictureMap);
   };
 
+  // self-host patch: shared proxy-URL builder for Twitch/Kick HLS resolution.
+  // Falls back to the host the client used to reach this server when
+  // TWITCH_PROXY_PATH isn't configured (new URL("") used to throw here,
+  // silently breaking Twitch hosting). The Host header is what the client
+  // actually used (direct LAN, tunnel, dev port), and x-forwarded-proto tells
+  // us the public scheme when TLS is terminated upstream (e.g. Cloudflare).
+  private buildProxyUrl = (socket: Socket, upstreamUrl: string, displayName: string) => {
+    let base = config.TWITCH_PROXY_PATH;
+    if (!base) {
+      const headers = socket.handshake.headers;
+      const proto =
+        typeof headers["x-forwarded-proto"] === "string"
+          ? String(headers["x-forwarded-proto"]).split(",")[0].trim()
+          : socket.handshake.secure
+            ? "https"
+            : "http";
+      const host = headers.host;
+      if (!host) {
+        throw new Error("no proxy base URL available");
+      }
+      base = `${proto}://${host}`;
+    }
+    const parsed = new URL(upstreamUrl);
+    const newUrl = new URL(base);
+    newUrl.pathname = "/proxy" + parsed.pathname;
+    // self-host patch: keep upstream query params (Kick/IVS playback tokens live
+    // in the query string — dropping them made the proxied playlist 403)
+    for (const [key, value] of parsed.searchParams) {
+      newUrl.searchParams.set(key, value);
+    }
+    newUrl.searchParams.set("host", parsed.host);
+    newUrl.searchParams.set("displayName", displayName);
+    newUrl.search = newUrl.searchParams.toString();
+    return newUrl.toString();
+  };
+
   private startHosting = async (socket: Socket, data: string) => {
     redisCount("urlStarts");
     if (config.STREAM_PATH && data?.startsWith(config.STREAM_PATH)) {
@@ -384,6 +421,9 @@ export class Room {
       try {
         // Extract m3u8 data
         // Note this won't work directly since Twitch will reject requests from the wrong origin--need to proxy the m3u8 playlist
+        // self-host patch: Twitch playlist URLs no longer end in .m3u8 (token URLs like
+        // https://use15.playlist.ttvnw.net/v1/playlist/<token>) and are served as a direct
+        // media playlist with CORS-open segments, so only this playlist needs proxying
         const channel = data.split("/").slice(-1)[0];
         const isStream = isNaN(Number(channel));
         let streams = [];
@@ -396,13 +436,34 @@ export class Room {
         const target =
           streams.find((str: any) => str.quality.includes("(source)")) ||
           streams[0];
-        const parsed = new URL(target?.url);
-        const newUrl = new URL(config.TWITCH_PROXY_PATH);
-        newUrl.pathname = "/proxy" + parsed.pathname;
-        newUrl.searchParams.set("host", parsed.host);
-        newUrl.searchParams.set("displayName", data);
-        newUrl.search = newUrl.searchParams.toString();
-        data = newUrl.toString();
+        data = this.buildProxyUrl(socket, target?.url, data);
+      } catch (e) {
+        console.warn(e);
+      }
+    }
+    // self-host patch: Kick live streams (kick.com/{slug}) — resolve the AWS IVS
+    // playback m3u8 via Kick's unofficial channel API and proxy just the master
+    // playlist (variants/segments are CORS-open). VODs (/video/{id}) not yet supported.
+    if (
+      data?.startsWith("https://kick.com/") ||
+      data?.startsWith("https://www.kick.com/")
+    ) {
+      try {
+        const parts = new URL(data).pathname.split("/").filter(Boolean);
+        const slug = parts[0] === "stream" ? parts[1] : parts[0];
+        if (slug && parts[0] !== "video") {
+          const channel = await getKickChannel(slug);
+          if (channel?.livestream?.is_live && channel.playback_url) {
+            data = this.buildProxyUrl(socket, channel.playback_url, data);
+          } else {
+            this.addChatMessage(null, {
+              id: "system",
+              system: true,
+              msg: `Kick channel "${slug}" is offline (or not found).`,
+            });
+            return;
+          }
+        }
       } catch (e) {
         console.warn(e);
       }

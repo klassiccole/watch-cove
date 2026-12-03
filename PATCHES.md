@@ -77,6 +77,11 @@ Dockerfile uses `npm install` instead of `npm ci` (do not "fix" this back).
 
 ### Timeline
 - Scroll wheel on the seek bar = ±5s for the whole room (uses fresh time via ref)
+- Live streams (YouTube live, Twitch, Kick — anything detected as `isLiveStream`):
+  the timeline is non-interactive (no click-seek, no wheel-seek, no hover timestamp,
+  default cursor), rendered as a solid full-width bar with no buffer chunks, and both
+  wall-clock timers are hidden — the red LIVE badge is the only marker. The Sync
+  button (jump room to live edge) is unchanged. VOD behavior untouched
 
 ### Media/queue
 - Direct "Play now" while the queue has items asks for confirmation
@@ -95,6 +100,28 @@ Dockerfile uses `npm install` instead of `npm ci` (do not "fix" this back).
 - Transcode toggle button always visible; in browsers without WebCodecs encoders
   (e.g. Firefox) it stays grey and explains why on click/tooltip instead of hiding
   (`isClientTranscodeSupported()` in `src/utils/clientTranscode.ts`)
+
+### Twitch + Kick streams (self-host patch, 2026-12-03)
+- **Twitch was fully broken**: Twitch's playlist URLs are now extensionless token URLs
+  (`https://useNN.playlist.ttvnw.net/v1/playlist/<token>`, a direct media playlist with
+  CORS-open segments), so (a) `isHls()` (`.m3u8` substring check) missed them and clients
+  fell through to the native player → "It doesn't look like this is a media file!", and
+  (b) `routes/proxy.ts` routes on the `.m3u8` extension → 404. Additionally
+  `startHosting` crashed (`new URL("")`) because `TWITCH_PROXY_PATH` was never set in the
+  compose files, silently hosting the raw twitch.tv page URL
+- Fixes: `startHosting` builds the proxy base from `TWITCH_PROXY_PATH` or the Host header
+  the client actually used (+ `x-forwarded-proto`, works direct-LAN, through the tunnel,
+  and in dev); proxy route also passes through extensionless `/playlist/` URLs;
+  `isHls()` treats anything under `/proxy` as HLS
+- **Kick streams added** (`kick.com/{slug}`): server resolves the live playback m3u8 via
+  Kick's unofficial channel API (`server/utils/kick.ts`, 30s cache; Kick runs AWS IVS so
+  this mirrors the Twitch flow). Only the master playlist is proxied — variants and
+  segments are CORS-open on the CDN. `isDirectVideoUrl` excludes `kick.com` like
+  reddit/twitch. Offline channels post a system chat message instead of hosting junk
+- NOT included: Kick chat. Kick killed their old Pusher websocket (all third-party chat
+  libs broken) and WAF-blocks the auth endpoints of the new one; abandoned deliberately
+- Note: kick.com's security policy 403s known browser UA strings from non-browser
+  requests; the default Node/undici UA works (documented in `server/utils/kick.ts`)
 
 ### Chat
 - Emoji picker loads the full bundled emoji set (`init({ data })`, no CDN)

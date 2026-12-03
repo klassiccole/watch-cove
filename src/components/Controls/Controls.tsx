@@ -109,7 +109,9 @@ export const Controls = (props: ControlsProps) => {
     currentTimeRef.current = props.currentTime;
   }, [props.currentTime]);
   useNonPassiveWheel(seekBarRef, (e) => {
-    if (props.disabled || !Number.isFinite(props.duration)) {
+    // self-host patch: no timeline seeking on live streams (YouTube live, Twitch,
+    // Kick) — nothing to seek back to, use the Sync button to jump to the edge
+    if (props.disabled || props.isLiveStream || !Number.isFinite(props.duration)) {
       return;
     }
     e.preventDefault();
@@ -253,14 +255,18 @@ export const Controls = (props: ControlsProps) => {
             {Math.max(Math.floor(behindTime), 0)}
           </div> */}
       </div>
-      <div className={` ${styles.text}`}>
-        {formatTimestamp(getCurrent(), isLiveStream ? zeroTime : undefined)}
-      </div>
+      {/* self-host patch: live streams hide both timers — the LIVE badge is the only marker needed */}
+      {!isLiveStream && (
+        <div className={` ${styles.text}`}>
+          {formatTimestamp(getCurrent(), isLiveStream ? zeroTime : undefined)}
+        </div>
+      )}
       <Progress.Root
         ref={seekBarRef as any}
         radius="0px"
         onClick={(e: any) => {
-          if (!disabled) {
+          // self-host patch: no click-to-seek on live streams
+          if (!disabled && !isLiveStream) {
             // Read the time from the click event
             if (e) {
               const rect = e.target.getBoundingClientRect();
@@ -285,14 +291,18 @@ export const Controls = (props: ControlsProps) => {
           position: "relative",
           minWidth: "50px",
           overflow: "visible",
-          cursor: "pointer",
+          // self-host patch: live timeline isn't clickable — don't show the pointer
+          cursor: isLiveStream ? "default" : "pointer",
         }}
       >
         <Progress.Section
           style={{ pointerEvents: "none", zIndex: 1 }}
-          value={getPercent() * 100}
+          // self-host patch: live streams show a solid full-width bar (like
+          // YouTube's live bar) instead of a partial position fill
+          value={isLiveStream ? 100 : getPercent() * 100}
         ></Progress.Section>
-        {buffers}
+        {/* self-host patch: buffer chunks are meaningless on live — hidden */}
+        {!isLiveStream && buffers}
         {/* {
             <div
               style={{
@@ -312,7 +322,8 @@ export const Controls = (props: ControlsProps) => {
               }}
             ></div>
           } */}
-        {getLength() < Infinity && showTimestamp && (
+        {/* self-host patch: no hover timestamp on live streams */}
+        {!isLiveStream && getLength() < Infinity && showTimestamp && (
           <Badge
             style={{
               position: "absolute",
@@ -322,14 +333,14 @@ export const Controls = (props: ControlsProps) => {
               display: "inline-block",
             }}
           >
-            {formatTimestamp(
-              hoverState.hoverTimestamp,
-              isLiveStream ? zeroTime : undefined,
-            )}
+            {formatTimestamp(hoverState.hoverTimestamp, zeroTime)}
           </Badge>
         )}
       </Progress.Root>
-      <div className={` ${styles.text}`}>{formatTimestamp(getEnd())}</div>
+      {/* self-host patch: live streams hide the end-time timer */}
+      {!isLiveStream && (
+        <div className={` ${styles.text}`}>{formatTimestamp(getEnd())}</div>
+      )}
       {isLiveStream && (
         <Badge size="xs" color="red">
           LIVE

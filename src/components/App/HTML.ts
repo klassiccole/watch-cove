@@ -138,6 +138,27 @@ export class HTML implements Player {
   clearState = () => {
     const leftVideo = this.getVideoEl();
 
+    // self-host patch: fully tear down the shared hls.js/dash.js instances between
+    // videos. Setting video.src = "" alone leaves hls.js attached to its old
+    // MediaSource, so the next loadSource/attachMedia can hang buffering forever
+    // (seen as an infinite spinner when switching twitch → kick or kick → kick).
+    if (window.watchparty.hls) {
+      try {
+        window.watchparty.hls.destroy();
+      } catch (e) {
+        console.warn("hls destroy failed", e);
+      }
+      window.watchparty.hls = undefined;
+    }
+    if (window.watchparty.dash) {
+      try {
+        window.watchparty.dash.reset();
+      } catch (e) {
+        console.warn("dash reset failed", e);
+      }
+      window.watchparty.dash = undefined;
+    }
+
     // Clear src and srcObject
     leftVideo.src = "";
     leftVideo.srcObject = null;

@@ -24,6 +24,13 @@ proxyRouter.get("/proxy/*splat", async (req, res) => {
       res.status(400).end();
       return;
     }
+    // self-host patch: forward the remaining query params upstream — Kick/IVS
+    // playback tokens live in the query string and are required (403 without)
+    for (const [key, value] of parsed.searchParams) {
+      if (key !== "host" && key !== "displayName") {
+        upstream.searchParams.set(key, value);
+      }
+    }
     // Refuse private/loopback addresses (hostnames are re-checked when connecting)
     assertPublicUrl(upstream);
     // Upstream content is untrusted, never let it be interpreted as HTML on our origin
@@ -38,9 +45,18 @@ proxyRouter.get("/proxy/*splat", async (req, res) => {
       // Mark this as a VOD
       repl += "#EXT-X-ENDLIST";
       res.type("application/vnd.apple.mpegurl").send(repl);
-    } else if (pathname.endsWith(".m3u8")) {
+    } else if (
+      pathname.endsWith(".m3u8") ||
+      // self-host patch: new Twitch playlist URLs are extensionless token URLs
+      // (https://use15.playlist.ttvnw.net/v1/playlist/<token>) serving a direct
+      // media playlist; segments inside are absolute and CORS-open, so pass
+      // the body through unchanged just like the .m3u8 case
+      pathname.includes("/playlist/")
+    ) {
       // Stream
       // https://video-weaver.sea02.hls.ttvnw.net/v1/playlist/<token>.m3u8
+      // https://use15.playlist.ttvnw.net/v1/playlist/<token>  (new, extensionless)
+      // https://<sub>.playback.live-video.net/api/video/v1/.../<id>.m3u8 (Kick/AWS IVS)
       // Extract the edge URL host and add it to URL so proxy can fetch
       const resp = await safeFetch(upstream);
       const data = await resp.text();
@@ -62,7 +78,9 @@ proxyRouter.get("/proxy/*splat", async (req, res) => {
       res.end();
     }
   } catch (e) {
-    console.log("proxy failed: %s", req.url);
+    // self-host patch: log the actual failure reason, not just the URL —
+    // "502 from our own proxy" is undebuggable otherwise
+    console.log("proxy failed: %s (%s)", req.url, e instanceof Error ? e.message : e);
     // Always answer, otherwise the client hangs until it times out
     if (!res.headersSent) {
       res.status(502).end();

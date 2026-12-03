@@ -114,7 +114,7 @@ export const isDirectVideoUrl = (input: string) => {
     !isHls(input) &&
     !isDash(input) &&
     !isMpegTs(input) &&
-    !/^https?:\/\/(www\.|old\.)?(reddit|twitch)\.(com|tv)(\/|$)/.test(input)
+    !/^https?:\/\/(www\.|old\.)?(reddit|twitch|kick)\.(com|tv)(\/|$)/.test(input)
   );
 };
 
@@ -131,7 +131,10 @@ export const pickSingleLargeFile = <T extends { length: number }>(
 };
 
 export const isHls = (input: string) => {
-  return input.includes(".m3u8");
+  // self-host patch: server-resolved Twitch/Kick playlists are proxied through
+  // /proxy and new Twitch token URLs no longer end in .m3u8 — treat anything
+  // from the proxy route as HLS
+  return input.includes(".m3u8") || input.includes("/proxy");
 };
 
 export const isDash = (input: string) => {
