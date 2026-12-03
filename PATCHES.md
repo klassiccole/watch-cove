@@ -143,6 +143,25 @@ Dockerfile uses `npm install` instead of `npm ci` (do not "fix" this back).
 - `/resolveTitle` — YouTube title for direct-hosted links
 - Socket transport `polling` fallback + relaxed ping timeouts (mobile join reliability)
 
+## Phase 2, step 2: server routes split into modules (2026-12-02)
+
+`server.ts` (652 lines) is now pure bootstrap: HTTP/HTTPS + socket.io setup,
+rooms map, intervals, global middleware, /ping, static/SPA fallback, and the
+unloadRooms/minuteMetrics jobs. All HTTP routes moved to `server/routes/` as
+Express routers (pure moves, mount order preserved):
+
+- `subtitles.ts` — /subtitle/:hash, /subtitle, /downloadSubtitles, /searchSubtitles
+  (mounted BEFORE compression — it serves pre-gzipped data)
+- `youtube.ts` — /youtube, /youtubeSearchPage, /youtubePlaylist, /resolveTitle
+- `rooms.ts` — /createNumberedRoom, /resolveShard, /generateName
+  (factory function taking (io, rooms) — creating rooms needs both)
+- `feedback.ts`, `giphy.ts`, `archive.ts`, `proxy.ts` — as named
+
+Phase 2 paused here by decision: step 3 (room.ts extraction) deferred
+indefinitely — room.ts (890 lines) stays as one orchestrator class; revisit
+if/when the account service needs ownership work. Steps 4 (constants/caching)
+and 5 (HMAC clientIds, then Redis removal) also parked.
+
 ## Phase 2, step 1: postgres persistence deleted (2026-12-02)
 
 Rooms are ephemeral by design and the deployment never ran a database — every
