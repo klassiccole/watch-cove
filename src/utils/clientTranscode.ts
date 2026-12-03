@@ -619,12 +619,66 @@ export class ClientTranscoder {
       if ((e as DOMException)?.name !== "QuotaExceededError") {
         throw e;
       }
-      // Buffer full: drop everything we can behind the playhead and retry once
-      const behind = this.opts.video.currentTime - 2;
-      if (behind > 0) {
-        await this.sourceBufferOp((sb) => sb.remove(0, behind));
+      await this.recoverFromFullBuffer(chunk);
+    }
+  }
+
+  /**
+   * QuotaExceededError recovery. The old code retried once after removing data
+   * behind the playhead — a no-op when the playhead is near 0 (paused video /
+   * blocked autoplay), so the retry threw again and the conversion failed with
+   * "The SourceBuffer is full…". High-bitrate files hit this even with correct
+   * time-based backpressure, because the browser quota is byte-based.
+   *
+   * Strategy: wait out any in-flight append, evict behind the playhead; if
+   * there is nothing behind to evict, cut buffered data ahead of the playhead
+   * instead (the player rebuffers briefly rather than failing outright), and
+   * retry a few times before giving up.
+   */
+  private async recoverFromFullBuffer(chunk: Uint8Array) {
+    const sb = this.sourceBuffer!;
+    const video = this.opts.video;
+    for (let attempt = 0; attempt < 4; attempt++) {
+      // An append can still be in flight; wait for it to settle before removing
+      if (sb.updating) {
+        await new Promise<void>((resolve) => {
+          const onEnd = () => {
+            sb.removeEventListener("updateend", onEnd);
+            resolve();
+          };
+          sb.addEventListener("updateend", onEnd);
+        });
       }
-      await this.sourceBufferOp((sb) => sb.appendBuffer(chunk as BufferSource));
+      const behind = video.currentTime - 2;
+      const hasBuffered = sb.buffered.length > 0;
+      if (
+        behind > 0 &&
+        hasBuffered &&
+        sb.buffered.start(0) < behind
+      ) {
+        await this.sourceBufferOp((x) => x.remove(0, behind));
+      } else if (
+        hasBuffered &&
+        sb.buffered.end(sb.buffered.length - 1) > video.currentTime + 5
+      ) {
+        // Playhead can't move backwards: drop data ahead of it instead
+        await this.sourceBufferOp((x) =>
+          x.remove(video.currentTime + 5, Infinity),
+        );
+      }
+      try {
+        await this.sourceBufferOp((x) => x.appendBuffer(chunk as BufferSource));
+        return;
+      } catch (err) {
+        if (
+          (err as DOMException)?.name !== "QuotaExceededError" ||
+          attempt === 3
+        ) {
+          throw err;
+        }
+        // Give playback a moment to consume buffer, then try again
+        await sleep(500 * (attempt + 1));
+      }
     }
   }
 
