@@ -11,6 +11,10 @@
   align-items: center;
   line-height: 14px;
   padding-left: 10px;
+  /* self-host patch: symmetric right padding — the volume slider is the last
+     element and otherwise touches the chat column, which sits flush against
+     the player (issue #15) */
+  padding-right: 10px;
   padding-top: 4px;
   padding-bottom: 4px;
   gap: 6px;

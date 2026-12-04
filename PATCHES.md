@@ -46,7 +46,8 @@ Dockerfile uses `npm install` instead of `npm ci` (do not "fix" this back).
   (`/createNumberedRoom`), wraps after 6; rooms auto-recreate on join if dead
 - New Room is a 36px square icon in the username row between Invite and Theme
   (desktop AND mobile); top-bar button hidden in rooms (`hideNewRoom`), kept on
-  static pages and the home hero
+  static pages and the home hero. Icon: `IconDeviceDesktopPlus` (screen with a
+  plus at its edge; issue #14 — was a filled circle-plus)
 - Clicking it opens a room picker dialog (`src/components/NewRoomButton/
   NewRoomModalButton.tsx`): all six numbered rooms, each with navigate /
   open-in-new-tab actions; current room marked "You're here". Rooms auto-recreate
@@ -76,6 +77,8 @@ Dockerfile uses `npm install` instead of `npm ci` (do not "fix" this back).
   during a slider drag
 
 ### Timeline
+- Controls bar: symmetric right padding (10px, was left-only) — the volume slider
+  otherwise touches the flush-adjacent chat column (issue #15)
 - Scroll wheel on the seek bar = ±5s for the whole room (uses fresh time via ref)
 - Live streams (YouTube live, Twitch, Kick — anything detected as `isLiveStream`):
   the timeline is non-interactive (no click-seek, no wheel-seek, no hover timestamp,
@@ -135,6 +138,9 @@ Dockerfile uses `npm install` instead of `npm ci` (do not "fix" this back).
   which had flexShrink: 0, then the chat-toggle arrow) got clipped instead —
   `.buttonsRow` now wraps (`flex-wrap: wrap`; `.shareButton` min-width keeps wrapped
   rows neat) and Transcode lost its flexShrink: 0. Arrow to close chat always reachable
+- Follow-up 2: the arrow then wrapped onto its own line at some widths — moved it
+  out of the buttons row entirely; it's pinned to the right end of the URL row
+  (desktop-only, after the input's clear button), flush against the chat column edge
 - Emoji picker loads the full bundled emoji set (`init({ data })`, no CDN)
 - Emoji picker + GIF panel are fluid-width (100% of the chat column) — fixed widths
   (emoji-mart default, GIF 380px) bled past the column edge when the column was

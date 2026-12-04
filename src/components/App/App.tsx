@@ -2301,13 +2301,48 @@ export class App extends React.Component<AppProps, AppState> {
                     {/* self-host patch: distribute the row across the full width as the
                         column grows/shrinks with the chat (like the URL bar does) */}
                     <div className={styles.mobileStack + " " + styles.urlRow}>
-                      <ComboBox
-                        roomSetMedia={this.roomSetMedia}
-                        playlistAdd={this.roomPlaylistAdd}
-                        roomMedia={this.state.roomMedia}
-                        getMediaDisplayName={this.getMediaDisplayName}
-                        disabled={!this.haveLock()}
-                      />
+                      <div
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          flex: "1 1 auto",
+                          minWidth: 0,
+                        }}
+                      >
+                        <ComboBox
+                          roomSetMedia={this.roomSetMedia}
+                          playlistAdd={this.roomPlaylistAdd}
+                          roomMedia={this.state.roomMedia}
+                          getMediaDisplayName={this.getMediaDisplayName}
+                          disabled={!this.haveLock()}
+                        />
+                      </div>
+                      {/* self-host patch: chat toggle — pinned to the right end of the URL
+                          row (flush against the chat column edge) so it never wraps with
+                          the buttons; desktop-only */}
+                      {!isMobile() && (
+                        <ActionIcon
+                          color="red"
+                          variant="default"
+                          size="36px" // self-host patch: match Button height in this row
+                          style={{ alignSelf: "center", flexShrink: 0, width: "36px", height: "36px" }}
+                          onClick={() => {
+                            const newVal = !this.state.showChatColumn;
+                            this.setState({ showChatColumn: newVal });
+                            window.localStorage.setItem(
+                              "watchparty-showchatcolumn",
+                              Number(newVal).toString(),
+                            );
+                          }}
+                          title="Toggle chat"
+                        >
+                          {this.state.showChatColumn ? (
+                            <IconChevronRight size={16} />
+                          ) : (
+                            <IconChevronLeft size={16} />
+                          )}
+                        </ActionIcon>
+                      )}
                     </div>
                     {/* self-host patch: buttons flex-grow to fill the row (see .shareButton CSS) */}
                     {/* self-host patch: THIS is the button row — buttons flex to fill the row */}
@@ -2470,31 +2505,6 @@ export class App extends React.Component<AppProps, AppState> {
                           {isMobile() ? <IconCpu /> : "Transcode"}
                         </Button>
                       </Tooltip>
-                      {/* self-host patch: chat toggle — sits right of the URL box, left of the
-                          chat's username field, one spot for both open and closed states */}
-                      {!isMobile() && (
-                        <ActionIcon
-                          color="red"
-                          variant="default"
-                          size="36px" // self-host patch: match Button height in this row
-                          style={{ alignSelf: "center", flexShrink: 0, width: "36px", height: "36px" }}
-                          onClick={() => {
-                            const newVal = !this.state.showChatColumn;
-                            this.setState({ showChatColumn: newVal });
-                            window.localStorage.setItem(
-                              "watchparty-showchatcolumn",
-                              Number(newVal).toString(),
-                            );
-                          }}
-                          title="Toggle chat"
-                        >
-                          {this.state.showChatColumn ? (
-                            <IconChevronRight size={16} />
-                          ) : (
-                            <IconChevronLeft size={16} />
-                          )}
-                        </ActionIcon>
-                      )}
                     </div>
                   </React.Fragment>
                 )}

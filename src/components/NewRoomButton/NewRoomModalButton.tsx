@@ -7,7 +7,7 @@ import React, { useState } from "react";
 import { ActionIcon, Modal, Text } from "@mantine/core";
 import {
   IconArrowRight,
-  IconCirclePlusFilled,
+  IconDeviceDesktopPlus, // self-host patch: was IconCirclePlusFilled — screen icon with a plus at its edge (issue #14)
   IconExternalLink,
 } from "@tabler/icons-react";
 
@@ -82,7 +82,7 @@ export const NewRoomModalButton = (props: { currentRoom?: string }) => {
         title="New room"
         onClick={() => setOpen(true)}
       >
-        <IconCirclePlusFilled />
+        <IconDeviceDesktopPlus />
       </ActionIcon>
     </>
   );

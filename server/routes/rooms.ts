@@ -15,9 +15,17 @@ export function roomsRouter(io: Server, rooms: Map<string, Room>) {
   const MAX_NUMBERED_ROOMS = 6;
   let numberedRoomCounter = 0;
   router.post("/createNumberedRoom", async (req, res) => {
-    const n = (numberedRoomCounter % MAX_NUMBERED_ROOMS) + 1;
+    // self-host patch: honor an explicitly requested room (the join-recreate path
+    // sends { name: "/roomN" }). Previously the request body was ignored and the
+    // next counter room was created instead — after overnight unloadRooms freed
+    // room1, the first join of the day could recreate the WRONG room, leaving
+    // room1 dead for every retry until the counter happened to wrap to it
+    // (the "Couldn't load this room on first visit" bug).
+    const requested = typeof req.body?.name === "string" ? req.body.name : "";
+    const candidate = /^\/room[1-6]$/.test(requested)
+      ? requested
+      : "/room" + ((numberedRoomCounter % MAX_NUMBERED_ROOMS) + 1);
     numberedRoomCounter += 1;
-    const candidate = "/room" + n;
     if (!rooms.has(candidate)) {
       const newRoom = new Room(io, candidate);
       rooms.set(candidate, newRoom);
