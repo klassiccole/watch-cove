@@ -1,7 +1,8 @@
-import React, { useMemo, useState } from "react";
+import React, { useState } from "react";
 import { Badge, Button, Menu, Progress, Slider } from "@mantine/core";
 import {
   formatTimestamp,
+  isMobile, // self-host patch: mobile volume slider stretches to fill its line
   softWhite,
   WP_SEEK_STEP,
   WP_VOLUME_STEP,
@@ -129,17 +130,8 @@ export const Controls = (props: ControlsProps) => {
   const getLength = () => getEnd() - getStart();
   const getCurrent = () => props.currentTime;
   const getPercent = () => (getCurrent() - getStart()) / getLength();
-  // The wall clock time that media time 0 corresponds to, for live streams where the duration is the live edge.
-  // Only computed once the duration is known: an infinite one (e.g. a DASH stream before it has a seekable range)
-  // would give a time that is never valid, and the memo wouldn't recompute when the duration later became finite.
-  const hasFiniteDuration = Number.isFinite(props.duration);
-  const zeroTime = useMemo(
-    () =>
-      hasFiniteDuration
-        ? Math.floor(Date.now() / 1000) - props.duration
-        : undefined,
-    [props.video, hasFiniteDuration],
-  );
+  // self-host patch: zeroTime (wall-clock mapping for live hover timestamps)
+  // removed — live streams no longer show any timestamps, so nothing needs it
   const onMouseOver = () => {
     setShowTimestamp(true);
   };
@@ -258,7 +250,7 @@ export const Controls = (props: ControlsProps) => {
       {/* self-host patch: live streams hide both timers — the LIVE badge is the only marker needed */}
       {!isLiveStream && (
         <div className={` ${styles.text}`}>
-          {formatTimestamp(getCurrent(), isLiveStream ? zeroTime : undefined)}
+          {formatTimestamp(getCurrent())}
         </div>
       )}
       <Progress.Root
@@ -333,7 +325,10 @@ export const Controls = (props: ControlsProps) => {
               display: "inline-block",
             }}
           >
-            {formatTimestamp(hoverState.hoverTimestamp, zeroTime)}
+            {/* self-host patch: badge only renders for non-live — show the plain video
+                position (the old code passed zeroTime only for live, my live-timeline
+                edit wrongly passed it unconditionally → VOD hover showed wall clock) */}
+            {formatTimestamp(hoverState.hoverTimestamp)}
           </Badge>
         )}
       </Progress.Root>
@@ -483,7 +478,16 @@ export const Controls = (props: ControlsProps) => {
           className={` ${styles.action}`}
         />
       )}
-      <div style={{ width: "100px" }} ref={volumeSliderRef}>
+      <div
+        style={{
+          // self-host patch: on mobile the wrapped controls bar puts the volume
+          // controls on their own line — let the slider stretch to fill it so it
+          // looks intentional and is easier to grab (desktop keeps the fixed 100px)
+          flex: isMobile() ? "1 1 auto" : undefined,
+          width: isMobile() ? undefined : "100px",
+        }}
+        ref={volumeSliderRef}
+      >
         <Slider
           value={props.volumePos}
           disabled={muted}

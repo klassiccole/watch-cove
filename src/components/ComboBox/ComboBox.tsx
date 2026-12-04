@@ -171,17 +171,14 @@ export class ComboBox extends React.Component<ComboBoxProps, ComboBoxState> {
         onMouseDown={(e: any) => e.preventDefault()}
         onClick={(e: any) => {
           e.stopPropagation();
-          // self-host patch: untouched field = replay the current media;
-          // typed text (even if it looks like a URL) is used as-is
+          // self-host patch (issue feedback): the magnifier ALWAYS opens the
+          // YouTube browse/search window — it used to replay the current video
+          // or play a pasted URL directly, which made the button unreliable
           const query =
             this.state.inputMedia !== undefined
               ? this.state.inputMedia
-              : currentMedia ?? "";
-          if (query && (isHttp(query) || isMagnet(query))) {
-            this.setMediaAndClose(query); // URLs/magnets play directly
-          } else {
-            this.openGrid(query); // text query or empty → tile-grid window
-          }
+              : "";
+          this.openGrid(query); // typed text searches, empty → browse window
         }}
       >
         <IconSearch />

@@ -39,7 +39,10 @@
   gap: 4px;
   @media only screen and (max-width: 600px) {
     flex-direction: column;
-    width: calc(100% - 8px);
+    /* self-host patch: no width here — children stretch to the wrapper, which
+       handles the gutters itself (was calc(100% - 8px), which double-shrank the
+       URL/buttons rows 8px short of the video pane's right edge, while the
+       wrapper's own calc + margins left 8px of gutter on the left only) */
   }
 }
 

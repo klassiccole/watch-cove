@@ -72,6 +72,8 @@ Dockerfile uses `npm install` instead of `npm ci` (do not "fix" this back).
 - Unmute overlay uses the remembered volume (was hard-coded max)
 
 ### Volume
+- Mobile: the wrapped controls bar puts the volume controls on their own line —
+  the slider stretches to fill the line (desktop keeps the fixed 100px)
 - Perceptual curve (position²), default 50%, remembered per browser, scroll wheel ±5%
 - Position lives in App state (survives Controls remounts); never call `refreshControls`
   during a slider drag
@@ -87,7 +89,12 @@ Dockerfile uses `npm install` instead of `npm ci` (do not "fix" this back).
   button (jump room to live edge) is unchanged. VOD behavior untouched
 
 ### Media/queue
-- Direct "Play now" while the queue has items asks for confirmation
+- URL bar inputs: `autoComplete="off"` (the browser otherwise offered
+  previously-pasted page URLs; field is for media URLs only)
+- Magnifier button ALWAYS opens the YouTube browse/search window (typed text
+  searches, empty opens browse) — it previously replayed the current video or
+  played a pasted URL directly, making the button unreliable (user feedback;
+  supersedes an earlier session's "replay current media" behavior)- Direct "Play now" while the queue has items asks for confirmation
   (Play Now / Add to Queue / Cancel)
 - YouTube tile-grid results screen (issue #6): a green square Search button sits
   left of the URL bar (uniform with the other square buttons). It opens the tile
@@ -141,6 +148,22 @@ Dockerfile uses `npm install` instead of `npm ci` (do not "fix" this back).
 - Follow-up 2: the arrow then wrapped onto its own line at some widths — moved it
   out of the buttons row entirely; it's pinned to the right end of the URL row
   (desktop-only, after the input's clear button), flush against the chat column edge
+- Mobile (issue #8): the chat column kept its fixed 400px width on phones (384px
+  viewport → 24px side-to-side scroll). On mobile it now stacks full-width below
+  the video (`width/maxWidth: 100%` when `isMobile()`); vertical scrolling is the
+  intended stacked layout
+- Mobile gutters: symmetric 8px margins (wrapper width pairs with its margins;
+  rows stretch full-width — the old `calc(100% - 8px)` double-shrink left 8px
+  gutter on the left only and a gap right of the URL bar's ✕)
+- Mobile volume slider: on the wrapped controls bar the volume line stretches
+  full-width (desktop keeps the fixed 100px)
+- Tap-to-pause for YouTube: a transparent capture layer over the iframe routes
+  taps to roomTogglePlay (same handler as the native video/space key/pause
+  button) — YouTube's mobile embed ate taps unreliably; Unmute overlay z-indexed
+  above the capture layer so its button stays clickable. Also: YouTube's
+  shouldPlay() now treats UNSTARTED/CUED as "should play" — a phone that blocks
+  the autoplay attempt leaves the player stuck in those states (not PAUSED),
+  which made every tap emit "pause" and the video could never be started
 - Emoji picker loads the full bundled emoji set (`init({ data })`, no CDN)
 - Emoji picker + GIF panel are fluid-width (100% of the chat column) — fixed widths
   (emoji-mart default, GIF 380px) bled past the column edge when the column was

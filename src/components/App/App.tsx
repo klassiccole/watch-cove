@@ -2276,7 +2276,15 @@ export class App extends React.Component<AppProps, AppState> {
         {
           <div
             className={styles.mobileStack}
-            style={{ margin: "0 8px", display: "flex" }} // self-host patch: gap removed (it left a white strip when chat closed)
+            // self-host patch: symmetric 8px gutters on mobile — the explicit width
+            // pairs with the margins (calc(100%-8px) + 16px margins used to leave 8px
+            // gutter on the left only, and the rows shrank 8px short of the video's
+            // right edge). On desktop this equals the previous auto width.
+            style={{
+              margin: "0 8px",
+              display: "flex",
+              width: "calc(100% - 16px)",
+            }}
           >
             <div
               className={
@@ -2514,7 +2522,7 @@ export class App extends React.Component<AppProps, AppState> {
                 >
                   <div className={styles.playerContainer}>
                     {!this.state.isAutoPlayable && this.state.roomMedia && (
-                      <Overlay className={styles.flexCenter}>
+                      <Overlay className={styles.flexCenter} style={{ zIndex: 2 }}>
                         <Button
                           onClick={() => {
                             this.setState({ isAutoPlayable: true });
@@ -2523,6 +2531,7 @@ export class App extends React.Component<AppProps, AppState> {
                             // (was localSetVolume(1) — maxed everyone out on join/refresh)
                             this.localSetVolume(this.state.volumePos);
                           }}
+                          style={{ zIndex: 3 }}
                           leftSection={<IconVolume />}
                           size="xl"
                         >
@@ -2612,6 +2621,18 @@ export class App extends React.Component<AppProps, AppState> {
                       allow="autoplay; encrypted-media"
                       src="https://www.youtube.com/embed/?enablejsapi=1&controls=0&rel=0&cc_load_policy=0" // self-host patch: captions off by default
                     />
+                    {/* self-host patch: transparent tap-capture over the YouTube iframe.
+                        YouTube's mobile embed swallows taps unreliably (first tap shows
+                        its own play button instead of toggling), so tap-to-pause was
+                        flaky on phones. Route taps to the room toggle — the same handler
+                        the native video's onClick, space key, and pause button use. */}
+                    {this.usingYoutube() && !this.state.loading && (
+                      <div
+                        className={styles.videoContent}
+                        style={{ zIndex: 1, cursor: "pointer" }}
+                        onClick={this.roomTogglePlay}
+                      />
+                    )}
                     <video
                       style={{
                         display:
@@ -2674,9 +2695,12 @@ this.state.convertProgress !== undefined && (this.state.convertProgress * 100).t
                 display: "flex",
                 flexDirection: "column",
                 position: "relative",
-                width: this.state.showChatColumn ? 400 : 0,
+                // self-host patch: on mobile the chat stacks below the video and takes
+                // the full width — the fixed 400px overflows narrow phones (issue #8:
+                // 24px of side-to-side scroll on a 384px viewport)
+                width: this.state.showChatColumn ? (isMobile() ? "100%" : 400) : 0,
                 marginLeft: 0, // self-host patch: no spacing — chat sits flush against the player
-                maxWidth: 400,
+                maxWidth: isMobile() ? "100%" : 400,
                 overflow: "hidden",
                 gap: "4px",
               }}

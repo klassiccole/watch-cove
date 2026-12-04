@@ -67,9 +67,15 @@ export class YouTube implements Player {
   };
 
   shouldPlay = () => {
+    // self-host patch: also treat UNSTARTED/CUED as "should play" — when a phone
+    // blocks the autoplay attempt the player is stuck in one of those states
+    // (not PAUSED), which made tap-to-start emit "pause" forever and the video
+    // could never be started by tapping
+    const state = this.watchPartyYTPlayer?.getPlayerState();
     return (
-      this.watchPartyYTPlayer?.getPlayerState() ===
-        window.YT?.PlayerState.PAUSED ||
+      state === window.YT?.PlayerState.PAUSED ||
+      state === window.YT?.PlayerState.UNSTARTED ||
+      state === window.YT?.PlayerState.CUED ||
       this.getCurrentTime() === this.getDuration()
     );
   };

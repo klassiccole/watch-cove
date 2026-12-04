@@ -6,6 +6,10 @@
   bottom: 0;
   left: 0;
   right: 0;
+  /* self-host patch: above the YouTube tap-capture layer (z-index 1) — without
+     this the invisible capture div buried the whole controls bar (nothing in
+     the bottom bar clickable) */
+  z-index: 2;
   color: whitesmoke;
   display: flex;
   align-items: center;
