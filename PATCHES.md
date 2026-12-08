@@ -62,6 +62,13 @@ Dockerfile uses `npm install` instead of `npm ci` (do not "fix" this back).
   ≥50% of a filename promotes Archive results above YouTube
 
 ### Playback sync
+- Tab-return resync without reload (issues #19/#20): a REC:host describing the
+  media already playing no longer tears the player down (the old full reload —
+  pauseVideo → stopVideo → clearState → reload — on every REC:host made
+  returning-from-another-tab restart the video and glitch pause/keep-audio).
+  Same-media REC:host now: seeks to the room position, resumes the local player
+  if the browser auto-paused it in the background, and clears the spinner.
+  Play/pause/seek/rate/loop still arrive via their dedicated events
 - Captions off by default: `cc_load_policy=0` on the YT embed; YT `onApiChange` handler
   forces captions off whenever the captions module (re)loads (covers VOD and live streams
   even when the browser has a remembered captions-on preference); HTML5 videos hide any
@@ -89,7 +96,9 @@ Dockerfile uses `npm install` instead of `npm ci` (do not "fix" this back).
   button (jump room to live edge) is unchanged. VOD behavior untouched
 
 ### Media/queue
-- URL bar inputs: `autoComplete="off"` (the browser otherwise offered
+- YouTube Shorts: `YOUTUBE_VIDEO_ID_REGEX` matches `/shorts/<id>` — resolveTitle
+  (top-bar title) 400'd on Shorts links before, and Shorts IDs were invisible to
+  every other regex consumer (playlist dedup)- URL bar inputs: `autoComplete="off"` (the browser otherwise offered
   previously-pasted page URLs; field is for media URLs only)
 - Magnifier button ALWAYS opens the YouTube browse/search window (typed text
   searches, empty opens browse) — it previously replayed the current video or

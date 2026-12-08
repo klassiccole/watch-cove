@@ -467,6 +467,36 @@ export class App extends React.Component<AppProps, AppState> {
         // Ignore, it's probably a reconnection
         return;
       }
+      // self-host patch (#19/#20): if the host state describes the media we're
+      // already playing, DON'T tear the player down and reload it. The full
+      // reload on every REC:host made returning-from-another-tab restart the
+      // video (#19) and glitch pause-feed/keep-audio mid-reload (#20).
+      // Play/pause/seek/rate/loop arrive via their own dedicated events, so the
+      // only work here is: resync to the room position, and resume the local
+      // player if the browser auto-paused it while we were in the background.
+      if (currentMedia && currentMedia === this.state.roomMedia) {
+        const wasPaused = this.state.roomPaused;
+        this.setState({
+          roomPaused: data.paused,
+          roomSubtitle: data.subtitle,
+          roomLoop: data.loop,
+          roomPlaybackRate: data.playbackRate,
+        });
+        this.localSeek(data.videoTS);
+        if (data.paused !== wasPaused) {
+          if (data.paused) {
+            this.localPause();
+          } else {
+            this.localPlay();
+          }
+        } else if (!data.paused && this.Player().shouldPlay()) {
+          // Returning from a background tab: the browser may have auto-paused
+          // our local player while the room keeps playing — resume, no reload
+          this.localPlay();
+        }
+        this.setLoadingFalse();
+        return;
+      }
       this.setState(
         {
           roomMedia: currentMedia,
