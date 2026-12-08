@@ -153,7 +153,12 @@ Dockerfile uses `npm install` instead of `npm ci` (do not "fix" this back).
   requests; the default Node/undici UA works (documented in `server/utils/kick.ts`)
 
 ### Chat
-- Link preview cards (issue #16): links in chat render as compact cards instead
+- Video chat HIDDEN (issue #21), not removed: the Join button, Leave button,
+  and camera/mic toggles in the People panel are gated behind
+  `ENABLE_VIDEO_CHAT = false` in `src/components/VideoChat/VideoChat.tsx`.
+  All plumbing (mediasoup, server handlers, screenshare/file share) is
+  untouched — flip the flag to true to re-enable. Screenshare and file share
+  are unaffected- Link preview cards (issue #16): links in chat render as compact cards instead
   of raw strings — YouTube links get a thumbnail + resolved title (server
   /resolveTitle, cached client-side; also handles Shorts); Kick channel links
   get the channel banner + name (+ live/viewer count when live, via the new

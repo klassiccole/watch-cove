@@ -20,6 +20,12 @@ import {
   IconX,
 } from "@tabler/icons-react";
 
+// self-host patch (issue #21): video chat is HIDDEN, not removed — the Join
+// button, Leave button, and camera/mic toggles are gated behind this flag so
+// nobody can start a webcam session. Flip to true to re-enable. Screenshare,
+// file share, and the People panel (names/kick menu) are unaffected.
+const ENABLE_VIDEO_CHAT = false;
+
 interface VideoChatProps {
   socket: Socket;
   participants: User[];
@@ -315,7 +321,9 @@ export class VideoChat extends React.Component<VideoChatProps> {
                       zIndex: 1,
                     }}
                   >
-                    {!ourStream && p.id === selfId && (
+                    {/* self-host patch (issue #21): Join/Leave/camera controls gated
+                        behind ENABLE_VIDEO_CHAT (false = video chat hidden) */}
+                    {ENABLE_VIDEO_CHAT && !ourStream && p.id === selfId && (
                       <Button
                         size="xs"
                         color={"purple"}
@@ -325,7 +333,7 @@ export class VideoChat extends React.Component<VideoChatProps> {
                         Join
                       </Button>
                     )}
-                    {ourStream && p.id === selfId && (
+                    {ENABLE_VIDEO_CHAT && ourStream && p.id === selfId && (
                       <Button
                         size="xs"
                         color={"red"}
@@ -335,7 +343,7 @@ export class VideoChat extends React.Component<VideoChatProps> {
                         Leave
                       </Button>
                     )}
-                    {ourStream && p.id === selfId && (
+                    {ENABLE_VIDEO_CHAT && ourStream && p.id === selfId && (
                       <>
                         <ActionIcon
                           color={this.getVideoWebRTC() ? "green" : "red"}
