@@ -20,6 +20,22 @@
   min-height: 48vh;
 }
 
+/* self-host patch: YouTube-only — controls flow below the video, so the video
+   area shrinks by the controls' height (keeps everything on one page) and
+   YouTube's floating buttons (logo etc.) stay unobstructed */
+.playerRowYt {
+  display: flex;
+  flex-direction: column;
+}
+.playerContainerYt {
+  height: auto;
+  flex: 1 1 auto;
+  /* self-host patch: keep the 48vh floor — on mobile the column height is auto
+     and the video is absolutely positioned, so min-height: 0 collapsed the whole
+     video area to nothing (controls floated up over the URL row) */
+  min-height: 48vh;
+}
+
 .flexCenter {
   display: flex;
   align-items: center;

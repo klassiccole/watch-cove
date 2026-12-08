@@ -41,6 +41,7 @@ interface ControlsProps {
   roomPlaybackRate: number;
   isYouTube: boolean;
   isLiveStream: boolean;
+  inFlow?: boolean; // self-host patch: render controls below the video (YouTube) instead of overlaying
   timeRanges: { start: number; end: number }[];
   loop: boolean;
   roomTogglePlay: () => void;
@@ -171,6 +172,7 @@ export const Controls = (props: ControlsProps) => {
     timeRanges,
     roomSetPlaybackRate,
     roomPlaybackRate,
+    inFlow, // self-host patch: render controls below the video (YouTube)
   } = props;
   // console.log(leaderTime, currentTime);
   const behindThreshold = 10;
@@ -206,7 +208,9 @@ export const Controls = (props: ControlsProps) => {
     disabled: disabled || isPauseDisabled,
   };
   return (
-    <div className={styles.controls}>
+    <div
+      className={inFlow ? styles.controls + " " + styles.controlsInFlow : styles.controls}
+    >
       {paused ? (
         <IconPlayerPlayFilled {...playPauseProps} />
       ) : (

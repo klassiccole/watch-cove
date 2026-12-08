@@ -2140,6 +2140,9 @@ export class App extends React.Component<AppProps, AppState> {
     const controls = (
       <Controls
         key={this.state.controlsTimestamp}
+        // self-host patch: YouTube-only — controls flow below the video instead of
+        // overlaying it, leaving YouTube's floating buttons (logo etc.) unobstructed
+        inFlow={this.usingYoutube() && !this.state.fullScreen}
         video={this.state.roomMedia}
         paused={this.state.roomPaused}
         roomPlaybackRate={this.state.roomPlaybackRate}
@@ -2552,10 +2555,23 @@ export class App extends React.Component<AppProps, AppState> {
                   </React.Fragment>
                 )}
                 <div
-                  className={styles.playerRow}
+                  className={
+                    styles.playerRow +
+                    // self-host patch: YouTube-only layout (see inFlow on Controls)
+                    (this.usingYoutube() && !this.state.fullScreen
+                      ? " " + styles.playerRowYt
+                      : "")
+                  }
                   style={{ flexGrow: 1, position: "relative" }}
                 >
-                  <div className={styles.playerContainer}>
+                  <div
+                    className={
+                      styles.playerContainer +
+                      (this.usingYoutube() && !this.state.fullScreen
+                        ? " " + styles.playerContainerYt
+                        : "")
+                    }
+                  >
                     {!this.state.isAutoPlayable && this.state.roomMedia && (
                       <Overlay className={styles.flexCenter} style={{ zIndex: 2 }}>
                         <Button
@@ -2675,6 +2691,10 @@ export class App extends React.Component<AppProps, AppState> {
                             "polygon(0 0, 100% 0, 100% calc(100% - 48px), calc(100% - 150px) calc(100% - 48px), calc(100% - 150px) 100%, 0 100%)",
                         }}
                         onClick={this.roomTogglePlay}
+                        // self-host patch (issue #17): hover shows the title as a native
+                        // tooltip — the capture layer otherwise blocks the iframe's own
+                        // hover-title overlay
+                        title={this.getMediaTitle()}
                       />
                     )}
                     <video
@@ -2698,6 +2718,9 @@ export class App extends React.Component<AppProps, AppState> {
                       onEnded={(e) => this.onVideoEnded(e.currentTarget.src)}
                       playsInline
                       onClick={this.roomTogglePlay}
+                      // self-host patch (issue #17): hover shows the title as a native
+                      // tooltip (also visible in fullscreen, where the top bar is hidden)
+                      title={this.getMediaTitle()}
                     ></video>
                     <div
                         style={{

@@ -62,6 +62,12 @@ Dockerfile uses `npm install` instead of `npm ci` (do not "fix" this back).
   ≥50% of a filename promotes Archive results above YouTube
 
 ### Playback sync
+- YouTube-only layout: the player controls flow BELOW the video instead of
+  overlaying it (playerRow/playerContainer gain a flex-column variant; Controls
+  gets an `inFlow` prop), so YouTube's floating buttons — the "Watch on
+  YouTube" logo especially — are never covered by our controls bar. Fullscreen
+  keeps the overlaid controls; the video area shrinks by the controls' height
+  so everything stays on one page
 - Tab-return resync without reload (issues #19/#20): a REC:host describing the
   media already playing no longer tears the player down (the old full reload —
   pauseVideo → stopVideo → clearState → reload — on every REC:host made
@@ -187,6 +193,9 @@ Dockerfile uses `npm install` instead of `npm ci` (do not "fix" this back).
   image-only messages hide the raw URL text
 
 ### Branding / UI
+- Hovering the video shows the media title as a native tooltip (native video
+  + YouTube capture layer; issue #17) — also covers fullscreen, where the top
+  bar is hidden
 - Project name: **WatchCove** (formerly WatchPirate); repo `klassiccole/watch-cove`
 - WatchPirate/WatchCove logo (rounded), favicon, tab title `WatchCove`
 - Top-bar wordmark: **WATCHCOVE** two-tone, no space (WATCH in palette primary, COVE in

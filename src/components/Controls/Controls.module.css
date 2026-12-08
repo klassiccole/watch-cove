@@ -10,6 +10,12 @@
      this the invisible capture div buried the whole controls bar (nothing in
      the bottom bar clickable) */
   z-index: 2;
+  /* self-host patch: YouTube-only — controls render below the video (in flow)
+     instead of overlaying it, leaving YouTube's floating buttons (logo etc.)
+     unobstructed */
+  &.controlsInFlow {
+    position: static;
+  }
   color: whitesmoke;
   display: flex;
   align-items: center;
