@@ -66,6 +66,12 @@ Dockerfile uses `npm install` instead of `npm ci` (do not "fix" this back).
   ≥50% of a filename promotes Archive results above YouTube
 
 ### Playback sync
+- YouTube live detection: the iframe API has no is-live flag and the
+  isLiveStream state (solid live timeline) was only set by hls.js/DASH events
+  that never fire for YouTube — YT lives got a VOD timeline with timers and
+  seeking. Now: a 1s sampler watches getDuration(); a YT live's duration is
+  the elapsed broadcast time and grows every second (a VOD's is fixed), so
+  growth ⇒ live. Sampler resets on every media change
 - YouTube-only layout: the player controls flow BELOW the video instead of
   overlaying it (playerRow/playerContainer gain a flex-column variant; Controls
   gets an `inFlow` prop), so YouTube's floating buttons — the "Watch on

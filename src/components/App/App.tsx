@@ -258,6 +258,7 @@ export class App extends React.Component<AppProps, AppState> {
   mediasoupPubSocket: Socket | null = null;
   mediasoupSubSocket: Socket | null = null;
   ytDebounce = true;
+  lastYtDuration = 0; // self-host patch: YouTube live detection (duration-growth sampling)
   localStreamToPublish?: MediaStream;
   isLocalStreamAFile = false;
   transcoder?: ClientTranscoder;
@@ -547,6 +548,9 @@ export class App extends React.Component<AppProps, AppState> {
           isLiveStream: false,
         },
         async () => {
+          // self-host patch: reset the YT live-duration sampler on every media
+          // change so growth detection starts clean for the new video
+          this.lastYtDuration = 0;
           const leftVideo = this.HTMLInterface.getVideoEl();
           // self-host patch: this element can be freshly (re)created when the render
           // branch toggles — a new <video> starts at browser-default volume 1.0, so
@@ -970,6 +974,22 @@ export class App extends React.Component<AppProps, AppState> {
       if (this.state.roomMedia) {
         const toSend = this.getRoomTSToSet(this.Player().getCurrentTime());
         this.socket.emit("CMD:ts", toSend);
+      }
+      // self-host patch: detect YouTube live streams. The iframe API has no
+      // is-live flag, and the isLiveStream state (which gives the timeline the
+      // solid live treatment) is only set by hls.js/DASH events that never fire
+      // for YouTube. A YT live's duration is the elapsed broadcast time and
+      // grows every second, while a VOD's is fixed — two positive samples with
+      // growth mean live. (The 0 → duration jump when a VOD first loads is
+      // skipped by requiring a positive previous sample.)
+      if (this.usingYoutube() && !this.state.isLiveStream) {
+        const duration = this.Player().getDuration();
+        if (duration > 0) {
+          if (this.lastYtDuration > 0 && duration > this.lastYtDuration + 0.5) {
+            this.setState({ isLiveStream: true });
+          }
+          this.lastYtDuration = duration;
+        }
       }
     }, 1000);
   };
