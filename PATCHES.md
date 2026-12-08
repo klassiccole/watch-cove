@@ -169,10 +169,16 @@ Dockerfile uses `npm install` instead of `npm ci` (do not "fix" this back).
 - Tap-to-pause for YouTube: a transparent capture layer over the iframe routes
   taps to roomTogglePlay (same handler as the native video/space key/pause
   button) — YouTube's mobile embed ate taps unreliably; Unmute overlay z-indexed
-  above the capture layer so its button stays clickable. Also: YouTube's
-  shouldPlay() now treats UNSTARTED/CUED as "should play" — a phone that blocks
-  the autoplay attempt leaves the player stuck in those states (not PAUSED),
-  which made every tap emit "pause" and the video could never be started
+  above the capture layer so its button stays clickable. The layer clips out the
+  bottom-right corner so YouTube's "Watch on YouTube" logo link stays clickable
+  (issue #18). Also: YouTube's shouldPlay() now treats UNSTARTED/CUED as "should
+  play" — a phone that blocks the autoplay attempt leaves the player stuck in
+  those states (not PAUSED), which made every tap emit "pause" and the video
+  could never be started
+- YouTube live quality (#18): the dynamic playback-rate nudge loop excluded
+  YouTube — the isLiveStream flag never detects YT live, so the loop rate-nudged
+  live YT players (1.05–1.1x), pushing them behind/buffering until YouTube
+  degraded quality to 240p. YT embeds manage their own live edge and quality
 - Emoji picker loads the full bundled emoji set (`init({ data })`, no CDN)
 - Emoji picker + GIF panel are fluid-width (100% of the chat column) — fixed widths
   (emoji-mart default, GIF 380px) bled past the column edge when the column was

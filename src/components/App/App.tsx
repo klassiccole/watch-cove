@@ -814,9 +814,14 @@ export class App extends React.Component<AppProps, AppState> {
         // Disable for sharing types where the users can have different timestamps
         // e.g. screenshare, fileshare, .m3u8 HLS streams
         // Also not necessary for WebRTC sharing since it should be close to realtime
+        // self-host patch (#18): also disable for YouTube — its isLiveStream flag
+        // never detects YT live streams, so this loop rate-nudged live YT players
+        // to 1.05–1.1x, which pushed them behind/buffering and YouTube degraded
+        // quality to 240p over time. YT embeds manage their own edge and quality.
         if (
           !this.state.roomPaused &&
           !this.state.isLiveStream &&
+          !this.usingYoutube() &&
           this.hasDuration() &&
           this.state.roomPlaybackRate === 0
         ) {
@@ -2659,7 +2664,16 @@ export class App extends React.Component<AppProps, AppState> {
                     {this.usingYoutube() && !this.state.loading && (
                       <div
                         className={styles.videoContent}
-                        style={{ zIndex: 1, cursor: "pointer" }}
+                        style={{
+                          zIndex: 1,
+                          cursor: "pointer",
+                          // self-host patch (#18): cut out the bottom-right corner so
+                          // taps reach the iframe there — that's YouTube's own
+                          // "Watch on YouTube" logo link, which the capture layer
+                          // previously swallowed
+                          clipPath:
+                            "polygon(0 0, 100% 0, 100% calc(100% - 48px), calc(100% - 150px) calc(100% - 48px), calc(100% - 150px) 100%, 0 100%)",
+                        }}
                         onClick={this.roomTogglePlay}
                       />
                     )}
