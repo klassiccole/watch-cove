@@ -41,6 +41,10 @@ Dockerfile uses `npm install` instead of `npm ci` (do not "fix" this back).
 ## Feature patches (grouped)
 
 ### Rooms
+- Per-tab viewer identity: clientId/sessionId moved to sessionStorage (was
+  localStorage) — two tabs of the same room used to evict each other's
+  connection (server duplicate-identity kick) and ping-pong
+  "disconnected / retrying"; each tab is now its own viewer
 - Landing page `/` redirects to `/watch/room1`
 - New Room button: numbered rooms `room1`–`room6`, server-owned counter
   (`/createNumberedRoom`), wraps after 6; rooms auto-recreate on join if dead
@@ -149,7 +153,11 @@ Dockerfile uses `npm install` instead of `npm ci` (do not "fix" this back).
   requests; the default Node/undici UA works (documented in `server/utils/kick.ts`)
 
 ### Chat
-- Chat column never clips on narrow windows: `.leftColumn` got `min-width: 0` so the
+- Unread badge (issue #5): red indicator with the count on the chat toggle
+  (desktop) when messages arrive while the panel is closed or the browser tab
+  is in the background; count shows 9+ past nine, resets when the panel is
+  opened or on returning to the tab with the chat visible. Playback notices
+  (paused/jumped/changed video — `cmd`-tagged chat entries) don't count- Chat column never clips on narrow windows: `.leftColumn` got `min-width: 0` so the
   player column shrinks (video letterboxes via object-fit) instead of the flex row
   overflowing and cutting the chat column (400px wide) offscreen (horizontal
   scrollbar; chat briefly narrowed to 350, reverted to 400 by user preference —

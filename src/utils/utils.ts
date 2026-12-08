@@ -355,23 +355,28 @@ export async function openFileSelector(accept?: string) {
 }
 
 export function getOrCreateClientId() {
-  let clientId = window.localStorage.getItem("watchparty-clientid");
+  // self-host patch: per-tab identity (sessionStorage) — with localStorage every
+  // tab shared one clientId, so the server's duplicate-identity eviction kicked
+  // the older tab's socket on every reconnect: two tabs of the same room
+  // ping-ponged "disconnected / retrying" at each other. sessionStorage keeps
+  // the clientId/session binding intact while making each tab its own viewer.
+  let clientId = window.sessionStorage.getItem("watchparty-clientid");
   if (!clientId) {
     // Generate a new clientID and save it
     // This requires https, so fallback to JS implementation if needed
     clientId = createUuid();
-    window.localStorage.setItem("watchparty-clientid", clientId);
+    window.sessionStorage.setItem("watchparty-clientid", clientId);
   }
   return clientId;
 }
 
 export function getOrCreateSessionId() {
-  let sessionId = window.localStorage.getItem("watchparty-sessionid");
+  let sessionId = window.sessionStorage.getItem("watchparty-sessionid");
   if (!sessionId) {
     // Generate a new sessionID and save it
     // This requires https, so fallback to JS implementation if needed
     sessionId = createUuid();
-    window.localStorage.setItem("watchparty-sessionid", sessionId);
+    window.sessionStorage.setItem("watchparty-sessionid", sessionId);
   }
   return sessionId;
 }

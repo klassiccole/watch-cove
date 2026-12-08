@@ -2,6 +2,7 @@ import type MediasoupClient from "mediasoup-client";
 import React from "react";
 import {
   Alert,
+  Indicator, // self-host patch: unread chat badge (issue #5)
   Loader,
   Menu,
   Modal,
@@ -286,8 +287,15 @@ export class App extends React.Component<AppProps, AppState> {
     // server for the current host state so the returning viewer resyncs instead
     // of staying paused/behind after the browser auto-paused their player
     this.onVisibilityChange = () => {
-      if (!document.hidden && this.state.roomMedia) {
-        this.socket.emit("CMD:askHost");
+      if (!document.hidden) {
+        if (this.state.roomMedia) {
+          this.socket.emit("CMD:askHost");
+        }
+        // self-host patch (issue #5): back on the tab with the chat visible —
+        // whatever arrived while we were away has now been seen
+        if (this.state.showChatColumn) {
+          this.setState({ unreadCount: 0 });
+        }
       }
     };
     document.addEventListener("visibilitychange", this.onVisibilityChange);
@@ -474,7 +482,33 @@ export class App extends React.Component<AppProps, AppState> {
       // Play/pause/seek/rate/loop arrive via their own dedicated events, so the
       // only work here is: resync to the room position, and resume the local
       // player if the browser auto-paused it while we were in the background.
-      if (currentMedia && currentMedia === this.state.roomMedia) {
+      //
+      // YouTube exception: the player may exist but never have been CUED — the
+      // first REC:host on join arrives before the iframe API is ready and its
+      // handler returns at the isReady check without calling setSrcAndTime.
+      // Playing an uncued player = black screen. Detect by comparing the
+      // player's loaded video id against the room's and fall through to the
+      // full load path (which cues) when they don't match.
+      let ytNeedsCue = false;
+      if (this.usingYoutube()) {
+        const loadedId = this.YouTubeInterface.watchPartyYTPlayer?.getVideoData()
+          ?.video_id;
+        let expectedId: string | undefined;
+        try {
+          const u = new URL(currentMedia);
+          expectedId =
+            u.searchParams.get("v") ??
+            currentMedia.split("/").slice(-1)[0].split("?")[0];
+        } catch {
+          expectedId = undefined;
+        }
+        ytNeedsCue = !loadedId || (!!expectedId && loadedId !== expectedId);
+      }
+      if (
+        currentMedia &&
+        currentMedia === this.state.roomMedia &&
+        !ytNeedsCue
+      ) {
         const wasPaused = this.state.roomPaused;
         this.setState({
           roomPaused: data.paused,
@@ -489,9 +523,13 @@ export class App extends React.Component<AppProps, AppState> {
           } else {
             this.localPlay();
           }
-        } else if (!data.paused && this.Player().shouldPlay()) {
+        } else if (!data.paused) {
           // Returning from a background tab: the browser may have auto-paused
-          // our local player while the room keeps playing — resume, no reload
+          // our local player while the room keeps playing. YouTube's reported
+          // state can stay stale ("playing" while actually frozen), so don't
+          // trust shouldPlay() — always resume; playVideo is a no-op if the
+          // player is genuinely already playing. (May start muted — the app's
+          // autoplay policy mitigation — unmute with the speaker icon.)
           this.localPlay();
         }
         this.setLoadingFalse();
@@ -766,8 +804,14 @@ export class App extends React.Component<AppProps, AppState> {
       this.setState({
         chat: this.state.chat,
         scrollTimestamp: Date.now(),
+        // self-host patch (issue #5): count messages that can't be seen right now —
+        // chat panel closed, or the browser tab is in the background. Playback
+        // notices (paused/jumped to/changed video — they carry a `cmd` tag) don't
+        // count; only typed messages do. (People entering don't create chat
+        // messages — they show in the People list.)
         unreadCount:
-          this.state.currentTab === "chat"
+          data.cmd ||
+          (this.state.showChatColumn && !document.hidden)
             ? this.state.unreadCount
             : this.state.unreadCount + 1,
       });
@@ -2365,29 +2409,47 @@ export class App extends React.Component<AppProps, AppState> {
                       </div>
                       {/* self-host patch: chat toggle — pinned to the right end of the URL
                           row (flush against the chat column edge) so it never wraps with
-                          the buttons; desktop-only */}
+                          the buttons; desktop-only. Indicator = unread chat messages
+                          while the panel is closed (issue #5) */}
                       {!isMobile() && (
-                        <ActionIcon
+                        <Indicator
+                          inline
+                          size={16}
                           color="red"
-                          variant="default"
-                          size="36px" // self-host patch: match Button height in this row
-                          style={{ alignSelf: "center", flexShrink: 0, width: "36px", height: "36px" }}
-                          onClick={() => {
-                            const newVal = !this.state.showChatColumn;
-                            this.setState({ showChatColumn: newVal });
-                            window.localStorage.setItem(
-                              "watchparty-showchatcolumn",
-                              Number(newVal).toString(),
-                            );
-                          }}
-                          title="Toggle chat"
+                          offset={4}
+                          disabled={this.state.unreadCount === 0}
+                          label={
+                            this.state.unreadCount > 9
+                              ? "9+"
+                              : this.state.unreadCount
+                          }
                         >
-                          {this.state.showChatColumn ? (
-                            <IconChevronRight size={16} />
-                          ) : (
-                            <IconChevronLeft size={16} />
-                          )}
-                        </ActionIcon>
+                          <ActionIcon
+                            color="red"
+                            variant="default"
+                            size="36px" // self-host patch: match Button height in this row
+                            style={{ alignSelf: "center", flexShrink: 0, width: "36px", height: "36px" }}
+                            onClick={() => {
+                              const newVal = !this.state.showChatColumn;
+                              this.setState({
+                                showChatColumn: newVal,
+                                // opening the chat marks messages as seen (issue #5)
+                                unreadCount: newVal ? 0 : this.state.unreadCount,
+                              });
+                              window.localStorage.setItem(
+                                "watchparty-showchatcolumn",
+                                Number(newVal).toString(),
+                              );
+                            }}
+                            title="Toggle chat"
+                          >
+                            {this.state.showChatColumn ? (
+                              <IconChevronRight size={16} />
+                            ) : (
+                              <IconChevronLeft size={16} />
+                            )}
+                          </ActionIcon>
+                        </Indicator>
                       )}
                     </div>
                     {/* self-host patch: buttons flex-grow to fill the row (see .shareButton CSS) */}
