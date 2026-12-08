@@ -16,6 +16,8 @@ import { feedbackRouter } from "./routes/feedback.ts";
 import { giphyRouter } from "./routes/giphy.ts";
 import { archiveRouter } from "./routes/archive.ts";
 import { proxyRouter } from "./routes/proxy.ts";
+import { kickRouter } from "./routes/kick.ts"; // self-host patch: Kick channel preview
+import { twitchRouter } from "./routes/twitch.ts"; // self-host patch: Twitch channel preview
 
 // Last-resort safety net: a stray rejected promise shouldn't take down every room on this shard.
 // Socket handlers are individually guarded in room.ts, this catches anything we missed.
@@ -85,6 +87,8 @@ app.use(feedbackRouter);
 app.use(giphyRouter);
 app.use(archiveRouter);
 app.use(proxyRouter);
+app.use(kickRouter); // self-host patch: Kick channel preview
+app.use(twitchRouter); // self-host patch: Twitch channel preview
 
 app.use(express.static(config.BUILD_DIRECTORY));
 // Send index.html for all other requests (SPA)

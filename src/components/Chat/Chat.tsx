@@ -1,4 +1,4 @@
-import React, { RefObject, useContext } from "react";
+import React, { RefObject, useContext, useEffect, useState } from "react";
 import {
   ActionIcon,
   Avatar,
@@ -325,6 +325,7 @@ export class Chat extends React.Component<ChatProps> {
                 pictureMap={this.props.pictureMap}
                 nameMap={this.props.nameMap}
                 formatMessage={this.formatMessage}
+                getMediaDisplayName={this.props.getMediaDisplayName} // self-host patch (issue #16)
                 owner={this.props.owner}
                 socket={this.props.socket}
                 isChatDisabled={this.props.isChatDisabled}
@@ -555,11 +556,282 @@ export class Chat extends React.Component<ChatProps> {
   }
 }
 
+// ─── self-host patch (issue #16): link preview cards ───
+// Chat links render as compact cards (YouTube: thumbnail + resolved title via
+// the server's /resolveTitle route, cached; anything else: a hostname chip)
+// instead of raw clickable strings.
+const ytIdFromUrl = (url: string) => {
+  const m =
+    /(?:youtube\.com\/(?:.*[?&]v=|(?:v|e(?:mbed)?)\/|shorts\/)|youtu\.be\/)([^"&?/\s]{11})/.exec(
+      url,
+    );
+  return m?.[1];
+};
+
+const firstUrlIn = (text: string) => {
+  const m = /https?:\/\/[^\s]+/.exec(text ?? "");
+  return m?.[0];
+};
+
+const linkTitleCache = new Map<string, string>();
+
+// self-host patch (issue #16): Kick channel cards — kick.com/{slug} links render
+// with the channel banner/name (server route, cached)
+interface KickPreviewData {
+  name: string;
+  banner?: string;
+  avatar?: string;
+  isLive: boolean;
+  viewers?: number;
+}
+const kickPreviewCache = new Map<string, KickPreviewData>();
+
+// self-host patch (issue #16): Twitch channel cards — twitch.tv/{channel} links
+// render with avatar/name (server GQL route, cached)
+interface TwitchPreviewData {
+  name: string;
+  banner?: string;
+  avatar?: string;
+  isLive: boolean;
+  viewers?: number;
+}
+const twitchPreviewCache = new Map<string, TwitchPreviewData>();
+const TWITCH_RESERVED_PATHS = new Set([
+  "videos", "directory", "settings", "downloads", "store", "p", "search",
+  "privacy", "terms", "jobs", "team", "teams", "turbo", "friends",
+  "moderator", "crowd", "inventory", "wallet", "drops", "u",
+]);
+const twitchLoginFromUrl = (url: string) => {
+  const m = /^https?:\/\/(www\.)?twitch\.tv\/([A-Za-z0-9_]{2,25})/.exec(url);
+  if (!m) {
+    return undefined;
+  }
+  const login = m[2].toLowerCase();
+  return TWITCH_RESERVED_PATHS.has(login) ? undefined : login;
+};
+
+const useTwitchPreview = (login: string | undefined) => {
+  const [data, setData] = useState<TwitchPreviewData | undefined>(
+    login ? twitchPreviewCache.get(login) : undefined,
+  );
+  useEffect(() => {
+    if (!login || twitchPreviewCache.has(login)) {
+      return;
+    }
+    let cancelled = false;
+    fetch(serverPath + "/api/twitch/channel/" + encodeURIComponent(login))
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (!cancelled && d && !d.error) {
+          const preview: TwitchPreviewData = {
+            name: d.name,
+            banner: d.banner,
+            avatar: d.avatar,
+            isLive: Boolean(d.isLive),
+            viewers: d.viewers,
+          };
+          twitchPreviewCache.set(login, preview);
+          setData(preview);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [login]);
+  return data;
+};
+const kickSlugFromUrl = (url: string) => {
+  const m = /^https?:\/\/(www\.)?kick\.com\/([A-Za-z0-9_-]+)/.exec(url);
+  return m?.[2];
+};
+
+const useKickPreview = (slug: string | undefined) => {
+  const [data, setData] = useState<KickPreviewData | undefined>(
+    slug ? kickPreviewCache.get(slug) : undefined,
+  );
+  useEffect(() => {
+    if (!slug || kickPreviewCache.has(slug)) {
+      return;
+    }
+    let cancelled = false;
+    fetch(serverPath + "/api/kick/channel/" + encodeURIComponent(slug))
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (!cancelled && d && !d.error) {
+          const preview: KickPreviewData = {
+            name: d.name,
+            banner: d.banner,
+            avatar: d.avatar,
+            isLive: Boolean(d.isLive),
+            viewers: d.viewers,
+          };
+          kickPreviewCache.set(slug, preview);
+          setData(preview);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [slug]);
+  return data;
+};
+
+const LinkPreview = ({ url: rawUrl, label }: { url: string; label?: string }) => {
+  // self-host patch (issue #16): proxied "changed the video to" URLs carry the
+  // real media URL in their displayName param — preview that instead
+  let url = rawUrl;
+  try {
+    const displayName = new URL(rawUrl).searchParams.get("displayName");
+    if (displayName && /^https?:\/\//.test(displayName)) {
+      url = displayName;
+    }
+  } catch {
+    // not a URL with params — keep as-is
+  }
+  const twitchLogin = twitchLoginFromUrl(url);
+  const twitchData = useTwitchPreview(twitchLogin);
+  const kickSlug = kickSlugFromUrl(url);
+  const kickData = useKickPreview(kickSlug);
+  const ytId = ytIdFromUrl(url);
+  const [title, setTitle] = useState<string | undefined>(
+    ytId ? linkTitleCache.get(url) : undefined,
+  );
+  useEffect(() => {
+    if (!ytId || linkTitleCache.has(url)) {
+      return;
+    }
+    let cancelled = false;
+    fetch(serverPath + "/resolveTitle?url=" + encodeURIComponent(url))
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        const name = d?.name ?? "";
+        if (!cancelled && name) {
+          linkTitleCache.set(url, name);
+          setTitle(name);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [url, ytId]);
+  let hostname = url;
+  try {
+    hostname = new URL(url).hostname;
+  } catch {
+    // keep raw url
+  }
+  if (twitchLogin) {
+    const img = twitchData?.banner || twitchData?.avatar;
+    return (
+      <a
+        className={styles.linkPreview}
+        href={url}
+        target="_blank"
+        rel="noreferrer"
+      >
+        {img && (
+          <img
+            className={styles.linkPreviewThumb}
+            src={img}
+            alt=""
+            onError={(e) => {
+              e.currentTarget.style.display = "none";
+            }}
+          />
+        )}
+        <span className={styles.linkPreviewText}>
+          <span className={styles.linkPreviewTitle}>
+            {twitchData?.isLive ? "🔴 " : ""}
+            {twitchData?.name || twitchLogin}
+          </span>
+          <span className={styles.linkPreviewHost}>
+            {twitchData?.isLive && twitchData.viewers
+              ? `LIVE · ${twitchData.viewers.toLocaleString()} viewers`
+              : "twitch.tv"}
+          </span>
+        </span>
+      </a>
+    );
+  }
+  if (kickSlug) {
+    const img = kickData?.banner || kickData?.avatar;
+    return (
+      <a
+        className={styles.linkPreview}
+        href={url}
+        target="_blank"
+        rel="noreferrer"
+      >
+        {img && (
+          <img
+            className={styles.linkPreviewThumb}
+            src={img}
+            alt=""
+            onError={(e) => {
+              e.currentTarget.style.display = "none";
+            }}
+          />
+        )}
+        <span className={styles.linkPreviewText}>
+          <span className={styles.linkPreviewTitle}>
+            {kickData?.isLive ? "🔴 " : ""}
+            {kickData?.name || kickSlug}
+          </span>
+          <span className={styles.linkPreviewHost}>
+            {kickData?.isLive && kickData.viewers
+              ? `LIVE · ${kickData.viewers.toLocaleString()} viewers`
+              : "kick.com"}
+          </span>
+        </span>
+      </a>
+    );
+  }
+  if (ytId) {
+    return (
+      <a
+        className={styles.linkPreview}
+        href={url}
+        target="_blank"
+        rel="noreferrer"
+      >
+        <img
+          className={styles.linkPreviewThumb}
+          src={`https://i.ytimg.com/vi/${ytId}/mqdefault.jpg`}
+          alt=""
+          onError={(e) => {
+            e.currentTarget.style.display = "none";
+          }}
+        />
+        <span className={styles.linkPreviewText}>
+          <span className={styles.linkPreviewTitle}>
+            {title || label || "YouTube video"}
+          </span>
+          <span className={styles.linkPreviewHost}>youtube.com</span>
+        </span>
+      </a>
+    );
+  }
+  return (
+    <a className={styles.linkPreview} href={url} target="_blank" rel="noreferrer">
+      <span className={styles.linkPreviewText}>
+        <span className={styles.linkPreviewTitle}>
+          {label || hostname}
+        </span>
+        <span className={styles.linkPreviewHost}>{hostname}</span>
+      </span>
+    </a>
+  );
+};
+
 const ChatMessage = ({
   message,
   nameMap,
   pictureMap,
   formatMessage,
+  getMediaDisplayName, // self-host patch (issue #16): labels for link cards
   socket,
   owner,
   isChatDisabled,
@@ -572,6 +844,7 @@ const ChatMessage = ({
   nameMap: StringDict;
   pictureMap: StringDict;
   formatMessage: (cmd: string, msg?: string) => React.ReactNode;
+  getMediaDisplayName: (input?: string) => string; // self-host patch (issue #16)
   socket: Socket;
   owner: string | undefined;
   isChatDisabled: boolean | undefined;
@@ -591,6 +864,9 @@ const ChatMessage = ({
     message;
   const spellFull = 5; // the number of people whose names should be written out in full in the reaction popup
   const imageMsg = renderImageString(msg);
+  // self-host patch (issue #16): first http(s) link in a typed message, for the preview card
+  const typedUrl = !cmd && msg ? firstUrlIn(msg) : undefined;
+  const isOnlyUrl = Boolean(typedUrl && msg?.trim() === typedUrl);
   return (
     <div
       style={{
@@ -649,6 +925,19 @@ const ChatMessage = ({
         <div className={styles.light + " " + styles.system}>
           {cmd && formatMessage(cmd, msg)}
         </div>
+        {/* self-host patch (issue #16): link preview cards */}
+        {(() => {
+          if (imageMsg) {
+            return null; // image messages already render themselves
+          }
+          if ((cmd === "host" || cmd === "playlistAdd") && msg && /^https?:\/\//.test(msg)) {
+            return <LinkPreview url={msg} label={getMediaDisplayName(msg)} />;
+          }
+          if (!cmd && msg && typedUrl) {
+            return <LinkPreview url={typedUrl} />;
+          }
+          return null;
+        })()}
         {message.replyToUserId && (
           <HoverCard withinPortal={false} openDelay={120}>
             <HoverCard.Target>
@@ -678,7 +967,9 @@ const ChatMessage = ({
               isEmojiString(msg) ? styles.emoji : ""
             }`}
           >
-            {!cmd && !imageMsg && msg}
+            {/* self-host patch (issue #16): a message that is only a link renders
+                as the preview card instead of the raw string */}
+            {!cmd && !imageMsg && !isOnlyUrl && msg}
           </div>
         </Linkify>
         {imageMsg}

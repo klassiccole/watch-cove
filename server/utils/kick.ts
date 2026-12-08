@@ -16,6 +16,8 @@ export interface KickChannelInfo {
   id?: number;
   slug?: string;
   playback_url?: string;
+  banner_image?: string | { url?: string }; // self-host patch (#16): chat link preview cards (API returns an object)
+  user?: { username?: string; profile_pic?: string };
   livestream?: {
     is_live?: boolean;
     viewer_count?: number;

@@ -153,6 +153,18 @@ Dockerfile uses `npm install` instead of `npm ci` (do not "fix" this back).
   requests; the default Node/undici UA works (documented in `server/utils/kick.ts`)
 
 ### Chat
+- Link preview cards (issue #16): links in chat render as compact cards instead
+  of raw strings — YouTube links get a thumbnail + resolved title (server
+  /resolveTitle, cached client-side; also handles Shorts); Kick channel links
+  get the channel banner + name (+ live/viewer count when live, via the new
+  /api/kick/channel/:slug route); Twitch channel links get avatar/name
+  (+ live/viewer count when live, via /api/twitch/channel/:login — Twitch's
+  public web GraphQL endpoint, unofficial like Kick's API); any other link
+  gets a hostname chip with a friendly label (media display name for
+  "changed the video"-type notices). A message that is only a link renders
+  as the card; text+link messages keep the text with the card below. Image
+  (GIF) messages keep rendering as images. Proxied "changed the video to"
+  URLs preview their underlying media URL (the displayName param)
 - Unread badge (issue #5): red indicator with the count on the chat toggle
   (desktop) when messages arrive while the panel is closed or the browser tab
   is in the background; count shows 9+ past nine, resets when the panel is

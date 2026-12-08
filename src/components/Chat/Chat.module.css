@@ -263,3 +263,57 @@
     top: 52px !important; /* just below the entry box */
   }
 }
+
+/* self-host patch (issue #16): link preview cards in chat */
+.linkPreview {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  max-width: 100%;
+  margin: 2px 0;
+  padding: 4px;
+  background: rgba(20, 20, 20, 1);
+  border: 1px solid #333;
+  border-radius: 8px;
+  overflow: hidden;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.linkPreview:hover {
+  border-color: #555;
+}
+
+.linkPreviewThumb {
+  width: 96px;
+  height: 54px;
+  object-fit: cover;
+  border-radius: 4px;
+  flex-shrink: 0;
+}
+
+.linkPreviewText {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 2px;
+}
+
+.linkPreviewTitle {
+  font-size: 12px;
+  font-weight: 600;
+  color: #e6e6e6;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
+.linkPreviewHost {
+  font-size: 10px;
+  color: rgba(255, 255, 255, 0.55);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
