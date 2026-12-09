@@ -66,23 +66,12 @@ Dockerfile uses `npm install` instead of `npm ci` (do not "fix" this back).
   ≥50% of a filename promotes Archive results above YouTube
 
 ### Playback sync
-- YouTube live detection: the iframe API has no is-live flag and the
-  isLiveStream state (solid live timeline) was only set by hls.js/DASH events
-  that never fire for YouTube — YT lives got a VOD timeline with timers and
-  seeking. Now: a 1s sampler watches getDuration(); a YT live's duration is
-  the elapsed broadcast time and grows every second (a VOD's is fixed), so
-  growth ⇒ live. Sampler resets on every media change
-- False-positive fix: the first version treated ANY duration growth as live —
-  YouTube's pre-roll AD → main-video duration jump (e.g. 30s → 36:40) flapped
-  VODs into live mode, breaking sync math and spamming "paused the video
-  (live)" chat notices. Now: detection compares the duration against a ~4s-old
-  reference (bursts average out; a live grows ~4s per window, a VOD not at
-  all, an ad jump resets) with 2 consecutive growing windows ⇒ live.
-  Once detected, only a duration SHRINK reverts (a live never shrinks;
-  paused videos don't sample, so a paused live can't flip modes).
-  Second fix: per-second strict pacing never triggered on long-running lives
-  (24/7 cams) whose duration updates in bursts — the windowed comparison
-  fixed both directions
+- YouTube live detection (final): the player's getVideoData() carries an
+  undocumented isLive boolean — read it every second and drive isLiveStream
+  from it directly (verified true on live cams, false on VODs). This replaces
+  two failed duration heuristics: getDuration() is FROZEN at load time for
+  lives (only currentTime advances), so growth detection could never work;
+  and ad transitions fake growth, which false-positive'd VODs into live mode
 - YouTube-only layout: the player controls flow BELOW the video instead of
   overlaying it (playerRow/playerContainer gain a flex-column variant; Controls
   gets an `inFlow` prop), so YouTube's floating buttons — the "Watch on

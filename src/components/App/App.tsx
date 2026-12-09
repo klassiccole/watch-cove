@@ -258,12 +258,6 @@ export class App extends React.Component<AppProps, AppState> {
   mediasoupPubSocket: Socket | null = null;
   mediasoupSubSocket: Socket | null = null;
   ytDebounce = true;
-  // self-host patch: YouTube live detection state (windowed duration sampling)
-  lastYtDuration = 0;
-  ytLiveStreak = 0;
-  ytLiveDetected = false;
-  ytSampleCount = 0;
-  ytDetectRef = 0;
   localStreamToPublish?: MediaStream;
   isLocalStreamAFile = false;
   transcoder?: ClientTranscoder;
@@ -553,13 +547,8 @@ export class App extends React.Component<AppProps, AppState> {
           isLiveStream: false,
         },
         async () => {
-          // self-host patch: reset the YT live-duration sampler on every media
-          // change so growth detection starts clean for the new video
-          this.lastYtDuration = 0;
-          this.ytLiveStreak = 0;
-          this.ytLiveDetected = false;
-          this.ytSampleCount = 0;
-          this.ytDetectRef = 0;
+          // self-host patch: the YT live flag re-reads every second — no sampler
+          // state to reset between videos
           const leftVideo = this.HTMLInterface.getVideoEl();
           // self-host patch: this element can be freshly (re)created when the render
           // branch toggles — a new <video> starts at browser-default volume 1.0, so
@@ -984,55 +973,19 @@ export class App extends React.Component<AppProps, AppState> {
         const toSend = this.getRoomTSToSet(this.Player().getCurrentTime());
         this.socket.emit("CMD:ts", toSend);
       }
-      // self-host patch: detect YouTube live streams. The iframe API has no
-      // is-live flag, and the isLiveStream state (which gives the timeline the
-      // solid live treatment) is only set by hls.js/DASH events that never fire
-      // for YouTube.
-      //
-      // Detection: a YT live's duration is the elapsed broadcast time and grows
-      // ~1s per 1s sample, while a VOD's is fixed. Require 3 consecutive
-      // in-pace growth samples — a single big jump is NOT live (YouTube plays
-      // ads before VODs, and the ad → main-video duration jump false-positive'd
-      // VODs into live mode, breaking their sync math and flapping play/pause).
-      //
-      // Detection: compare the duration against a reference from ~4s ago —
-      // YouTube's live player updates its duration in bursts (flat, flat, +4s…),
-      // so per-second samples with a strict pace requirement never trigger on
-      // long-running lives (e.g. 24/7 cams). Over a 4s window a live grows
-      // ~4s (stalls/bursts average out); a VOD doesn't grow at all; an ad →
-      // main-video jump inside a window is huge and resets the streak.
-      // Verification: once detected, only a SHRINK reverts (a live's duration
-      // never shrinks; a shrink means re-cue/new media, which also resets us).
-      // Paused videos don't sample (a paused live must not flip modes).
-      if (this.usingYoutube() && !this.state.roomPaused && this.state.roomMedia) {
-        const duration = this.Player().getDuration();
-        if (duration > 0) {
-          if (this.ytLiveDetected) {
-            if (duration < this.lastYtDuration - 0.5) {
-              this.setState({ isLiveStream: false });
-              this.ytLiveDetected = false;
-              this.ytLiveStreak = 0;
-              this.ytSampleCount = 0;
-              this.ytDetectRef = 0;
-            }
-          } else if (!this.state.isLiveStream) {
-            this.ytSampleCount += 1;
-            if (this.ytSampleCount % 4 === 0) {
-              const delta = duration - this.ytDetectRef;
-              if (delta >= 2 && delta <= 60) {
-                this.ytLiveStreak += 1;
-                if (this.ytLiveStreak >= 2) {
-                  this.setState({ isLiveStream: true });
-                  this.ytLiveDetected = true;
-                  this.ytLiveStreak = 0;
-                }
-              } else {
-                this.ytLiveStreak = 0;
-              }
-              this.ytDetectRef = duration;
-            }
-          }
-          this.lastYtDuration = duration;
+      // self-host patch: YouTube live detection. The iframe API has no DOCUMENTED
+      // is-live flag, but the player's getVideoData() carries an isLive boolean
+      // (verified: true on live cams, false on VODs) — far more reliable than any
+      // duration heuristic (getDuration() is frozen at load time for lives, and
+      // ad transitions fake growth).
+      if (this.usingYoutube() && this.state.roomMedia) {
+        // isLive isn't in the published VideoData typings — it exists at runtime
+        const data = this.YouTubeInterface.watchPartyYTPlayer?.getVideoData?.() as
+          | { isLive?: boolean }
+          | undefined;
+        const isLive = data?.isLive === true;
+        if (isLive !== this.state.isLiveStream) {
+          this.setState({ isLiveStream: isLive });
         }
       }
     }, 1000);
