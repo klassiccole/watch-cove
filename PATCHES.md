@@ -72,6 +72,13 @@ Dockerfile uses `npm install` instead of `npm ci` (do not "fix" this back).
   seeking. Now: a 1s sampler watches getDuration(); a YT live's duration is
   the elapsed broadcast time and grows every second (a VOD's is fixed), so
   growth ⇒ live. Sampler resets on every media change
+- False-positive fix: the first version treated ANY duration growth as live —
+  YouTube's pre-roll AD → main-video duration jump (e.g. 30s → 36:40) flapped
+  VODs into live mode, breaking sync math and spamming "paused the video
+  (live)" chat notices. Now: live requires 3 consecutive in-pace growth
+  samples (~1s each; big jumps don't count), and once detected the sampler
+  keeps verifying — a duration shrink or huge jump reverts to VOD mode.
+  Paused videos don't sample (a paused live must not flip modes)
 - YouTube-only layout: the player controls flow BELOW the video instead of
   overlaying it (playerRow/playerContainer gain a flex-column variant; Controls
   gets an `inFlow` prop), so YouTube's floating buttons — the "Watch on
