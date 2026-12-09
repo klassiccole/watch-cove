@@ -174,10 +174,15 @@ export class ComboBox extends React.Component<ComboBoxProps, ComboBoxState> {
           // self-host patch (issue feedback): the magnifier ALWAYS opens the
           // YouTube browse/search window — it used to replay the current video
           // or play a pasted URL directly, which made the button unreliable
-          const query =
+          let query =
             this.state.inputMedia !== undefined
               ? this.state.inputMedia
               : "";
+          // self-host patch (token-leak fix): the untouched focused field shows
+          // the current media's display name — that's not a search, browse instead
+          if (currentMedia && query === getMediaDisplayName(currentMedia)) {
+            query = "";
+          }
           this.openGrid(query); // typed text searches, empty → browse window
         }}
       >
@@ -194,11 +199,12 @@ export class ComboBox extends React.Component<ComboBoxProps, ComboBoxState> {
         onFocus={(e: any) => {
           this.setState(
             {
-              // Display the real string value (currentMedia) when focused
-              inputMedia:
-                isHttp(currentMedia) || isMagnet(currentMedia)
-                  ? currentMedia
-                  : getMediaDisplayName(currentMedia),
+              // self-host patch (token-leak fix): always show the FRIENDLY name on
+              // focus — the old isHttp preference put raw proxied URLs (which carry
+              // signed playback tokens) into the field, where the hover tooltip
+              // exposed them. getMediaDisplayName falls through to the raw URL for
+              // plain links, so nothing else changes visually
+              inputMedia: getMediaDisplayName(currentMedia),
             },
             () => {
               if (
@@ -226,6 +232,15 @@ export class ComboBox extends React.Component<ComboBoxProps, ComboBoxState> {
             // BEFORE blur() — blurring wipes inputMedia via onBlur, so reading it
             // afterwards silently no-ops the grid
             const query = this.state.inputMedia ?? "";
+            // self-host patch (token-leak fix): the untouched focused field shows
+            // the current media's FRIENDLY display name — Enter on that replays
+            // the current media (display names aren't always playable URLs, e.g.
+            // torrent display names)
+            if (currentMedia && query === getMediaDisplayName(currentMedia)) {
+              e.target.blur();
+              this.setMediaAndClose(currentMedia);
+              return;
+            }
             e.target.blur();
             if (query && !isHttp(query) && !isMagnet(query)) {
               this.setState({ gridQuery: query, inputMedia: undefined, items: [] });

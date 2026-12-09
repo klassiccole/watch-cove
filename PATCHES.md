@@ -119,7 +119,13 @@ Dockerfile uses `npm install` instead of `npm ci` (do not "fix" this back).
 - Magnifier button ALWAYS opens the YouTube browse/search window (typed text
   searches, empty opens browse) — it previously replayed the current video or
   played a pasted URL directly, making the button unreliable (user feedback;
-  supersedes an earlier session's "replay current media" behavior)- Direct "Play now" while the queue has items asks for confirmation
+  supersedes an earlier session's "replay current media" behavior)
+- Token-leak fix: the URL bar showed RAW proxied media URLs on focus (the old
+  isHttp preference) — proxied kick/twitch URLs carry signed playback tokens,
+  and the input's hover tooltip exposed the whole thing. The bar now always
+  shows the friendly display name; Enter on the untouched field replays the
+  current media, and the magnifier treats it as browse (not a search)
+- Direct "Play now" while the queue has items asks for confirmation
   (Play Now / Add to Queue / Cancel)
 - YouTube tile-grid results screen (issue #6): a green square Search button sits
   left of the URL bar (uniform with the other square buttons). It opens the tile
