@@ -258,10 +258,12 @@ export class App extends React.Component<AppProps, AppState> {
   mediasoupPubSocket: Socket | null = null;
   mediasoupSubSocket: Socket | null = null;
   ytDebounce = true;
-  // self-host patch: YouTube live detection state (duration-growth sampling)
+  // self-host patch: YouTube live detection state (windowed duration sampling)
   lastYtDuration = 0;
   ytLiveStreak = 0;
   ytLiveDetected = false;
+  ytSampleCount = 0;
+  ytDetectRef = 0;
   localStreamToPublish?: MediaStream;
   isLocalStreamAFile = false;
   transcoder?: ClientTranscoder;
@@ -556,6 +558,8 @@ export class App extends React.Component<AppProps, AppState> {
           this.lastYtDuration = 0;
           this.ytLiveStreak = 0;
           this.ytLiveDetected = false;
+          this.ytSampleCount = 0;
+          this.ytDetectRef = 0;
           const leftVideo = this.HTMLInterface.getVideoEl();
           // self-host patch: this element can be freshly (re)created when the render
           // branch toggles — a new <video> starts at browser-default volume 1.0, so
@@ -991,30 +995,41 @@ export class App extends React.Component<AppProps, AppState> {
       // ads before VODs, and the ad → main-video duration jump false-positive'd
       // VODs into live mode, breaking their sync math and flapping play/pause).
       //
-      // Verification: once detected, keep sampling — a duration SHRINK or a
-      // huge jump (>10s between 1s samples: an ad transition or re-cue) reverts
-      // to VOD mode. Paused videos don't sample (a paused live must not flip).
+      // Detection: compare the duration against a reference from ~4s ago —
+      // YouTube's live player updates its duration in bursts (flat, flat, +4s…),
+      // so per-second samples with a strict pace requirement never trigger on
+      // long-running lives (e.g. 24/7 cams). Over a 4s window a live grows
+      // ~4s (stalls/bursts average out); a VOD doesn't grow at all; an ad →
+      // main-video jump inside a window is huge and resets the streak.
+      // Verification: once detected, only a SHRINK reverts (a live's duration
+      // never shrinks; a shrink means re-cue/new media, which also resets us).
+      // Paused videos don't sample (a paused live must not flip modes).
       if (this.usingYoutube() && !this.state.roomPaused && this.state.roomMedia) {
         const duration = this.Player().getDuration();
         if (duration > 0) {
-          const delta = duration - this.lastYtDuration;
           if (this.ytLiveDetected) {
-            if (delta < -0.5 || delta > 10) {
-              // not a live after all (or it ended/reset) — back to VOD mode
+            if (duration < this.lastYtDuration - 0.5) {
               this.setState({ isLiveStream: false });
               this.ytLiveDetected = false;
               this.ytLiveStreak = 0;
+              this.ytSampleCount = 0;
+              this.ytDetectRef = 0;
             }
           } else if (!this.state.isLiveStream) {
-            if (this.lastYtDuration > 0 && delta > 0.5 && delta <= 3) {
-              this.ytLiveStreak += 1;
-              if (this.ytLiveStreak >= 3) {
-                this.setState({ isLiveStream: true });
-                this.ytLiveDetected = true;
+            this.ytSampleCount += 1;
+            if (this.ytSampleCount % 4 === 0) {
+              const delta = duration - this.ytDetectRef;
+              if (delta >= 2 && delta <= 60) {
+                this.ytLiveStreak += 1;
+                if (this.ytLiveStreak >= 2) {
+                  this.setState({ isLiveStream: true });
+                  this.ytLiveDetected = true;
+                  this.ytLiveStreak = 0;
+                }
+              } else {
                 this.ytLiveStreak = 0;
               }
-            } else {
-              this.ytLiveStreak = 0;
+              this.ytDetectRef = duration;
             }
           }
           this.lastYtDuration = duration;

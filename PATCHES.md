@@ -75,10 +75,14 @@ Dockerfile uses `npm install` instead of `npm ci` (do not "fix" this back).
 - False-positive fix: the first version treated ANY duration growth as live —
   YouTube's pre-roll AD → main-video duration jump (e.g. 30s → 36:40) flapped
   VODs into live mode, breaking sync math and spamming "paused the video
-  (live)" chat notices. Now: live requires 3 consecutive in-pace growth
-  samples (~1s each; big jumps don't count), and once detected the sampler
-  keeps verifying — a duration shrink or huge jump reverts to VOD mode.
-  Paused videos don't sample (a paused live must not flip modes)
+  (live)" chat notices. Now: detection compares the duration against a ~4s-old
+  reference (bursts average out; a live grows ~4s per window, a VOD not at
+  all, an ad jump resets) with 2 consecutive growing windows ⇒ live.
+  Once detected, only a duration SHRINK reverts (a live never shrinks;
+  paused videos don't sample, so a paused live can't flip modes).
+  Second fix: per-second strict pacing never triggered on long-running lives
+  (24/7 cams) whose duration updates in bursts — the windowed comparison
+  fixed both directions
 - YouTube-only layout: the player controls flow BELOW the video instead of
   overlaying it (playerRow/playerContainer gain a flex-column variant; Controls
   gets an `inFlow` prop), so YouTube's floating buttons — the "Watch on
