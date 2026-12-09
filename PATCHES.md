@@ -176,6 +176,11 @@ Dockerfile uses `npm install` instead of `npm ci` (do not "fix" this back).
   as the card; text+link messages keep the text with the card below. Image
   (GIF) messages keep rendering as images. Proxied "changed the video to"
   URLs preview their underlying media URL (the displayName param)
+- Live-stream chat notices: live positions are stored as negative offsets from
+  the live edge; chat was printing them raw ("paused the video at -36:37",
+  "@ -36:37" tags). Now: VOD messages keep the position, live ones read
+  "paused the video (live)" / "started the video (live)" / "jumped around on
+  the live stream", and the per-message position tag is omitted for lives
 - Unread badge (issue #5): red indicator with the count on the chat toggle
   (desktop) when messages arrive while the panel is closed or the browser tab
   is in the background; count shows 9+ past nine, resets when the panel is

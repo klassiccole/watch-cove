@@ -230,11 +230,19 @@ export class Chat extends React.Component<ChatProps> {
         </React.Fragment>
       );
     } else if (cmd === "seek") {
-      return `jumped to ${formatTimestamp(msg)}`;
+      // self-host patch: live streams store the position as a negative offset
+      // from the live edge — "jumped to -36:36" means nothing to a human
+      return Number(msg) < 0
+        ? `jumped around on the live stream`
+        : `jumped to ${formatTimestamp(msg)}`;
     } else if (cmd === "play") {
-      return `started the video at ${formatTimestamp(msg)}`;
+      return Number(msg) < 0
+        ? `started the video (live)`
+        : `started the video at ${formatTimestamp(msg)}`;
     } else if (cmd === "pause") {
-      return `paused the video at ${formatTimestamp(msg)}`;
+      return Number(msg) < 0
+        ? `paused the video (live)`
+        : `paused the video at ${formatTimestamp(msg)}`;
     } else if (cmd === "playbackRate") {
       return `set the playback rate to ${msg === "0" ? "auto" : `${msg}x`}`;
     } else if (cmd === "lock") {
@@ -917,8 +925,11 @@ const ChatMessage = ({
           <div className={styles.small + " " + styles.dark}>
             <div title={new Date(timestamp).toLocaleDateString()}>
               {new Date(timestamp).toLocaleTimeString()}
-              {Boolean(videoTS) && " @ "}
-              {formatTimestamp(videoTS)}
+              {/* self-host patch: live streams store the position as a negative
+                  offset from the live edge — showing that raw read as "-36:37"
+                  which means nothing to a human. Only show the position for VODs */}
+              {Boolean(videoTS && videoTS > 0) && " @ "}
+              {Boolean(videoTS && videoTS > 0) && formatTimestamp(videoTS)}
             </div>
           </div>
         </div>
