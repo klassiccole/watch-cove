@@ -317,3 +317,21 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* self-host patch (issues #24/#25): card wrapper + play button + caption */
+.linkPreviewWrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+}
+
+.linkPreviewPlay {
+  flex-shrink: 0;
+}
+
+.linkPreviewCaption {
+  font-size: 10px;
+  color: rgba(255, 255, 255, 0.55);
+  margin-bottom: 2px;
+}

@@ -2945,6 +2945,7 @@ this.state.convertProgress !== undefined && (this.state.convertProgress * 100).t
                 socket={this.socket}
                 scrollTimestamp={this.state.scrollTimestamp}
                 getMediaDisplayName={this.getMediaDisplayName}
+                playMedia={this.hostMedia} // self-host patch (issue #24): play button on chat link cards
                 owner={this.state.owner}
                 ref={this.chatRef}
                 hide={!this.state.showChatColumn}

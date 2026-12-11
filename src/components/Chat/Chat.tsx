@@ -8,7 +8,10 @@ import {
   Text,
   TextInput,
 } from "@mantine/core";
-import { IconGif } from "@tabler/icons-react"; // self-host patch: GIF search button
+import {
+  IconGif, // self-host patch: GIF search button
+  IconPlayerPlayFilled, // self-host patch (issue #24): play button on chat link cards
+} from "@tabler/icons-react";
 import data from "@emoji-mart/data"; // self-host patch: bundle the full emoji set locally (no CDN)
 import Picker from "@emoji-mart/react";
 import { init } from "emoji-mart";
@@ -49,6 +52,7 @@ interface ChatProps {
   scrollTimestamp: number;
   className?: string;
   getMediaDisplayName: (input?: string) => string;
+  playMedia: (url: string) => void; // self-host patch (issue #24): play button on chat link cards
   hide?: boolean;
   isChatDisabled?: boolean;
   owner: string | undefined;
@@ -334,6 +338,7 @@ export class Chat extends React.Component<ChatProps> {
                 nameMap={this.props.nameMap}
                 formatMessage={this.formatMessage}
                 getMediaDisplayName={this.props.getMediaDisplayName} // self-host patch (issue #16)
+                playMedia={this.props.playMedia} // self-host patch (issue #24)
                 owner={this.props.owner}
                 socket={this.props.socket}
                 isChatDisabled={this.props.isChatDisabled}
@@ -686,7 +691,28 @@ const useKickPreview = (slug: string | undefined) => {
   return data;
 };
 
-const LinkPreview = ({ url: rawUrl, label }: { url: string; label?: string }) => {
+// self-host patch (issue #24): URLs the room can play get a play button on
+// their chat card
+const playableChatLink = (url: string) => {
+  return Boolean(
+    ytIdFromUrl(url) ||
+      kickSlugFromUrl(url) ||
+      twitchLoginFromUrl(url) ||
+      url.includes("/archive/file") ||
+      url.includes("/proxy") ||
+      /\.(mp4|webm|m3u8|mkv|mov)([?#]|$)/.test(url),
+  );
+};
+
+const LinkPreview = ({
+  url: rawUrl,
+  label,
+  onPlay,
+}: {
+  url: string;
+  label?: string;
+  onPlay?: () => void;
+}) => {
   // self-host patch (issue #16): proxied "changed the video to" URLs carry the
   // real media URL in their displayName param — preview that instead
   let url = rawUrl;
@@ -731,8 +757,25 @@ const LinkPreview = ({ url: rawUrl, label }: { url: string; label?: string }) =>
   } catch {
     // keep raw url
   }
-  if (twitchLogin) {
-    const img = twitchData?.banner || twitchData?.avatar;
+  const playButton =
+    onPlay && playableChatLink(url) ? (
+      <ActionIcon
+        className={styles.linkPreviewPlay}
+        color="green"
+        variant="filled"
+        title="Play this in the room"
+        onClick={(e: any) => {
+          e.preventDefault();
+          e.stopPropagation();
+          onPlay();
+        }}
+      >
+        <IconPlayerPlayFilled size={14} />
+      </ActionIcon>
+    ) : null;
+  const card = (() => {
+    if (twitchLogin) {
+      const img = twitchData?.banner || twitchData?.avatar;
     return (
       <a
         className={styles.linkPreview}
@@ -822,15 +865,22 @@ const LinkPreview = ({ url: rawUrl, label }: { url: string; label?: string }) =>
       </a>
     );
   }
-  return (
-    <a className={styles.linkPreview} href={url} target="_blank" rel="noreferrer">
-      <span className={styles.linkPreviewText}>
-        <span className={styles.linkPreviewTitle}>
-          {label || hostname}
+    return (
+      <a className={styles.linkPreview} href={url} target="_blank" rel="noreferrer">
+        <span className={styles.linkPreviewText}>
+          <span className={styles.linkPreviewTitle}>
+            {label || hostname}
+          </span>
+          <span className={styles.linkPreviewHost}>{hostname}</span>
         </span>
-        <span className={styles.linkPreviewHost}>{hostname}</span>
-      </span>
-    </a>
+      </a>
+    );
+  })();
+  return (
+    <div className={styles.linkPreviewWrap}>
+      {card}
+      {playButton}
+    </div>
   );
 };
 
@@ -840,6 +890,7 @@ const ChatMessage = ({
   pictureMap,
   formatMessage,
   getMediaDisplayName, // self-host patch (issue #16): labels for link cards
+  playMedia, // self-host patch (issue #24): play button on link cards
   socket,
   owner,
   isChatDisabled,
@@ -853,6 +904,7 @@ const ChatMessage = ({
   pictureMap: StringDict;
   formatMessage: (cmd: string, msg?: string) => React.ReactNode;
   getMediaDisplayName: (input?: string) => string; // self-host patch (issue #16)
+  playMedia: (url: string) => void; // self-host patch (issue #24): play button on link cards
   socket: Socket;
   owner: string | undefined;
   isChatDisabled: boolean | undefined;
@@ -933,19 +985,43 @@ const ChatMessage = ({
             </div>
           </div>
         </div>
+        {/* self-host patch (issue #25): for media notices the raw URL text is
+            dropped — the card carries the info; a tiny caption keeps context */}
         <div className={styles.light + " " + styles.system}>
-          {cmd && formatMessage(cmd, msg)}
+          {cmd &&
+            !(
+              (cmd === "host" || cmd === "playlistAdd") &&
+              msg &&
+              /^https?:\/\//.test(msg)
+            ) &&
+            formatMessage(cmd, msg)}
         </div>
         {/* self-host patch (issue #16): link preview cards */}
         {(() => {
           if (imageMsg) {
             return null; // image messages already render themselves
           }
-          if ((cmd === "host" || cmd === "playlistAdd") && msg && /^https?:\/\//.test(msg)) {
-            return <LinkPreview url={msg} label={getMediaDisplayName(msg)} />;
+          if (
+            (cmd === "host" || cmd === "playlistAdd") &&
+            msg &&
+            /^https?:\/\//.test(msg)
+          ) {
+            return (
+              <React.Fragment>
+                {/* self-host patch (issue #25): caption without the raw URL */}
+                <div className={styles.linkPreviewCaption}>
+                  {cmd === "host" ? "Changed the video to" : "Added to the playlist"}
+                </div>
+                <LinkPreview
+                  url={msg}
+                  label={getMediaDisplayName(msg)}
+                  onPlay={() => playMedia(msg)}
+                />
+              </React.Fragment>
+            );
           }
           if (!cmd && msg && typedUrl) {
-            return <LinkPreview url={typedUrl} />;
+            return <LinkPreview url={typedUrl} onPlay={() => playMedia(typedUrl)} />;
           }
           return null;
         })()}
