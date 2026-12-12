@@ -133,3 +133,30 @@
     justify-content: center;
   }
 }
+
+/* self-host patch (issue #23): YouTube hover-title overlay — the capture layer
+   blocks mousemove from reaching the iframe, so YouTube's own hover-title never
+   appears; this replicates it with pure CSS (fades in while hovering, fades out
+   on leave). pointer-events: none keeps taps on the capture layer. */
+.ytCapture > .ytTitleOverlay {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  padding: 26px 16px 42px;
+  background: linear-gradient(to bottom, rgba(0, 0, 0, 0.72), rgba(0, 0, 0, 0));
+  color: #fff;
+  font-weight: 600;
+  font-size: 17px;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
+  opacity: 0;
+  transition: opacity 0.25s ease;
+  pointer-events: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ytCapture:hover > .ytTitleOverlay {
+  opacity: 1;
+}

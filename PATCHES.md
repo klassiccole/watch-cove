@@ -240,9 +240,12 @@ Dockerfile uses `npm install` instead of `npm ci` (do not "fix" this back).
   image-only messages hide the raw URL text
 
 ### Branding / UI
-- Hovering the video shows the media title as a native tooltip (native video
-  + YouTube capture layer; issue #17) — also covers fullscreen, where the top
-  bar is hidden
+- Hovering the video shows the media title: native tooltip on the native
+  player; for YouTube a custom gradient title overlay fades in on hover
+  (pure CSS, pointer-events none) — the capture layer blocks mousemove from
+  reaching the iframe so YouTube's own hover-title never triggers, and pausing
+  was the only way to reveal it (issue #23 reopened + refixed). Also covers
+  fullscreen, where the top bar is hidden
 - Project name: **WatchCove** (formerly WatchPirate); repo `klassiccole/watch-cove`
 - WatchPirate/WatchCove logo (rounded), favicon, tab title `WatchCove`
 - Top-bar wordmark: **WATCHCOVE** two-tone, no space (WATCH in palette primary, COVE in

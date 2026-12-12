@@ -2758,7 +2758,7 @@ export class App extends React.Component<AppProps, AppState> {
                         the native video's onClick, space key, and pause button use. */}
                     {this.usingYoutube() && !this.state.loading && (
                       <div
-                        className={styles.videoContent}
+                        className={styles.videoContent + " " + styles.ytCapture}
                         style={{
                           zIndex: 1,
                           cursor: "pointer",
@@ -2770,11 +2770,17 @@ export class App extends React.Component<AppProps, AppState> {
                             "polygon(0 0, 100% 0, 100% calc(100% - 48px), calc(100% - 150px) calc(100% - 48px), calc(100% - 150px) 100%, 0 100%)",
                         }}
                         onClick={this.roomTogglePlay}
-                        // self-host patch (issue #17): hover shows the title as a native
-                        // tooltip — the capture layer otherwise blocks the iframe's own
-                        // hover-title overlay
-                        title={this.getMediaTitle()}
-                      />
+                      >
+                        {/* self-host patch (issue #23 reopened): the capture layer blocks
+                            mousemove from reaching the iframe, so YouTube's own
+                            hover-title overlay never triggers. Render our own: a
+                            gradient bar that fades in on hover (pure CSS), like
+                            YouTube's. pointer-events: none keeps all taps on the
+                            capture layer for tap-to-pause. */}
+                        <div className={styles.ytTitleOverlay}>
+                          {this.getMediaTitle()}
+                        </div>
+                      </div>
                     )}
                     <video
                       style={{
