@@ -25,6 +25,21 @@ import {
   isAuthenticated,
 } from "./utils/gate.ts"; // self-host patch: site-wide password gate
 
+// self-host patch: fail closed. An empty GATE_PASSWORD used to leave the whole
+// site open without a word — one rebuild with the env var missing and the gate
+// was silently gone. Now the server refuses to start unless the operator opts
+// out deliberately (GATE_DISABLED=1, for local dev only).
+if (!config.GATE_PASSWORD && process.env.GATE_DISABLED !== "1") {
+  console.error(
+    "[gate] GATE_PASSWORD is empty: refusing to start with the site-wide " +
+      "password gate disabled. Set GATE_PASSWORD, or GATE_DISABLED=1 for local dev.",
+  );
+  process.exit(1);
+}
+if (!config.GATE_PASSWORD) {
+  console.warn("[gate] GATE_DISABLED=1: the site-wide password gate is OFF");
+}
+
 // Last-resort safety net: a stray rejected promise shouldn't take down every room on this shard.
 // Socket handlers are individually guarded in room.ts, this catches anything we missed.
 process.on("unhandledRejection", (reason) => {

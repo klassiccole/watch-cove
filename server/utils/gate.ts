@@ -74,6 +74,14 @@ const attempts = new Map<string, number[]>();
 
 const tooManyAttempts = (ip: string) => {
   const now = Date.now();
+  // prune stale entries so the map can't grow unboundedly under IP spraying
+  if (attempts.size > 500) {
+    for (const [key, list] of attempts) {
+      if (list.every((t) => now - t >= ATTEMPT_WINDOW_MS)) {
+        attempts.delete(key);
+      }
+    }
+  }
   const list = (attempts.get(ip) ?? []).filter(
     (t) => now - t < ATTEMPT_WINDOW_MS,
   );
@@ -156,7 +164,13 @@ gateRouter.post("/gate", (req: Request, res: Response) => {
     res.redirect("/");
     return;
   }
-  const ip = req.ip ?? "unknown";
+  // self-host patch: per-IP limiting behind the Cloudflare tunnel — req.ip is
+  // the tunnel container for EVERY visitor (one troll would lock the gate for
+  // everyone), so key on CF-Connecting-IP (set by Cloudflare to the true client
+  // IP, unspoofable through the tunnel) with req.ip as the direct-connect fallback
+  const cfIp = req.headers["cf-connecting-ip"];
+  const ip =
+    (Array.isArray(cfIp) ? cfIp[0] : cfIp) ?? req.ip ?? "unknown";
   if (tooManyAttempts(ip)) {
     res.redirect("/gate?e=2");
     return;
