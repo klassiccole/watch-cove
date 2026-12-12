@@ -281,6 +281,18 @@ Dockerfile uses `npm install` instead of `npm ci` (do not "fix" this back).
 - Env vars live in docker-compose (live + test), outside the repo, never committed
 
 ### Server (misc)
+- Site-wide password gate (phase 1 of the auth plan): GATE_PASSWORD env → a
+  gate page at /gate; success sets an HttpOnly HMAC-signed cookie (30-day
+  session, signed with the gate password so rotating it kills all sessions).
+  The gate covers room pages, the API, static files, the SPA fallback AND the
+  socket.io handshake (via allowRequest — io.use() middleware does NOT cover
+  dynamic room namespaces). Per-IP rate limit: 10 wrong attempts / 15 min.
+  Gate disabled entirely when GATE_PASSWORD is empty. Cookie is host-scoped
+  (cole-pc and watch.coled.cc each prompt once). Everything funnels through
+  isAuthenticated() in server/utils/gate.ts — that's the seam where the
+  watch-accounts session check lands in phase 2 (logged-in users bypass the
+  password page)
+- Unread badge (issue #5):
 - `/resolveTitle` — YouTube title for direct-hosted links
 - Socket transport `polling` fallback + relaxed ping timeouts (mobile join reliability)
 

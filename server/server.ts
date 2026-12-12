@@ -18,6 +18,12 @@ import { archiveRouter } from "./routes/archive.ts";
 import { proxyRouter } from "./routes/proxy.ts";
 import { kickRouter } from "./routes/kick.ts"; // self-host patch: Kick channel preview
 import { twitchRouter } from "./routes/twitch.ts"; // self-host patch: Twitch channel preview
+import {
+  gateGuard,
+  gateRouter,
+  ioGate,
+  isAuthenticated,
+} from "./utils/gate.ts"; // self-host patch: site-wide password gate
 
 // Last-resort safety net: a stray rejected promise shouldn't take down every room on this shard.
 // Socket handlers are individually guarded in room.ts, this catches anything we missed.
@@ -62,6 +68,13 @@ const io = new Server(server, {
   transports: ["websocket", "polling"],
   pingInterval: 25000,
   pingTimeout: 60000,
+  // self-host patch: gate the socket.io HTTP handshake — io.use() middleware only
+  // covers the main namespace, but rooms are DYNAMIC namespaces that don't inherit
+  // it; allowRequest runs on every connection's HTTP handshake regardless of
+  // namespace (defense in depth alongside the room-level auth)
+  allowRequest: (req, callback) => {
+    callback(null, isAuthenticated(req));
+  },
 });
 const rooms = new Map<string, Room>();
 // Following functions iterate over in-memory rooms
@@ -71,10 +84,19 @@ safeInterval("unloadRooms", unloadRooms, 1000);
 app.use(cors());
 app.use(express.json());
 app.use(express.raw({ type: "text/plain", limit: 1000000 }));
+// self-host patch: form body for the site-wide gate password POST
+app.use(express.urlencoded({ extended: false }));
+// self-host patch: socket.io connections require the gate session too
+io.use(ioGate);
 
 app.get("/ping", (_req, res) => {
   res.json("pong");
 });
+
+// self-host patch: site-wide password gate — the gate page itself is reachable,
+// everything else (pages, API, static, SPA fallback) requires the session
+app.use(gateRouter);
+app.use(gateGuard);
 
 // Data's already compressed so go before the compression middleware
 app.use(subtitlesRouter);
