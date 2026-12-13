@@ -13,6 +13,7 @@ import { Router } from "express";
 import type { Request, Response, NextFunction } from "express";
 import crypto from "node:crypto";
 import config from "../config.ts";
+import { describeVisitor, notify, shouldNotify, visitorOf } from "./notify.ts";
 
 const COOKIE_NAME = "watchcove-gate";
 const SESSION_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
@@ -182,6 +183,16 @@ gateRouter.post("/gate", (req: Request, res: Response) => {
     return;
   }
   clearAttempts(ip);
+  // self-host patch: tell the admin's phone that someone new got in. Deduped per
+  // address, so a guest re-entering after clearing cookies does not spam.
+  const visitor = visitorOf(req.headers, req.ip ?? "");
+  if (shouldNotify(`gate:${visitor.ip}`, 10 * 60 * 1000)) {
+    notify(
+      "WatchCove: new visitor",
+      `The gate was unlocked.\n${describeVisitor(visitor)}`,
+      "bust_in_silhouette",
+    );
+  }
   res.setHeader(
     "Set-Cookie",
     `${COOKIE_NAME}=${makeCookieValue()}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${Math.floor(

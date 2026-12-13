@@ -2,6 +2,12 @@ import config from "./config.ts";
 import { Server, Socket } from "socket.io";
 import { redis, redisCount, redisCountDistinct } from "./utils/redis.ts";
 import {
+  describeVisitor,
+  notify,
+  shouldNotify,
+  visitorOf,
+} from "./utils/notify.ts"; // self-host patch: arrival notifications
+import {
   fetchYoutubeVideo,
   getYoutubeVideoID,
   isYouTube,
@@ -170,6 +176,38 @@ export class Room {
 
       socket.clientId = clientId;
       socket.uid = "";
+
+      // self-host patch: tell the admin's phone that someone arrived. Deduped
+      // per clientId (10 min) so a phone hopping networks does not spam; the
+      // display name arrives a moment later via CMD:name, hence the delay.
+      if (shouldNotify(`room:${this.roomId}:${clientId}`, 10 * 60 * 1000)) {
+        const visitor = visitorOf(
+          socket.handshake.headers,
+          socket.handshake.address ?? "",
+        );
+        const firstArrival = this.roster.length <= 1;
+        setTimeout(() => {
+          if (!this.roster.find((user) => user.id === clientId)) {
+            return; // connected and gone again before we said anything
+          }
+          const roomId = this.roomId.replace(/^\//, "") || "room";
+          // "room3" reads as "Room 3" in the notification; anything that is not
+          // a numbered room keeps its own name
+          const where = /^room\d+$/i.test(roomId)
+            ? roomId.replace(/^room(\d+)$/i, "Room $1")
+            : roomId;
+          const name = this.nameMap[clientId] || `guest ${clientId.slice(0, 4)}`;
+          // Title is "WatchCove: Room N"; "now occupied" sits right before the
+          // count on the first arrival, later joins just show the count.
+          notify(
+            `WatchCove: ${where}`,
+            `${firstArrival ? "now occupied · " : ""}${this.roster.length} watching` +
+              `\n${name} · ${describeVisitor(visitor)}`,
+            "film_projector",
+            firstArrival ? "3" : "2",
+          );
+        }, 1500);
+      }
 
       // Check if this socket matches this.lock UID
       const validateLock = () => {

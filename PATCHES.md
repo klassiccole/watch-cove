@@ -34,6 +34,7 @@ Dockerfile uses `npm install` instead of `npm ci` (do not "fix" this back).
 | `GIPHY_API_KEY` | docker-compose.yml | GIF search; server-side only |
 | `YOUTUBE_API_KEY` | docker-compose.yml | required for YouTube search + title resolution |
 | `ARCHIVE_DIR` | docker-compose.yml | defaults `/archive` (mount: `/mnt/Omega/VIDEO/MOVIES:/archive:ro`) |
+| `NOTIFY_URL` | `.env` (0600, not compose) | ntfy topic URL for arrival notifications; empty = off. The topic is a credential |
 | Color palettes | `src/utils/themes.tsx` | 5 palettes, default **Emerald** (matches recollective, the companion app); Mantine ramps `blue`/`green` → palette primary, `red`/`yellow` → palette secondary, so error/warning/success popups follow the theme; constants in `utils.ts` (`WP_VOLUME_DEFAULT`, `WP_VOLUME_STEP`, `WP_SEEK_STEP`) |
 | Numbered rooms cap | `server/server.ts` | `MAX_NUMBERED_ROOMS = 6` |
 | Custom avatars | `src/utils/utils.ts` | `customAvatars` map, images in `src/public/avatars/` |
@@ -431,3 +432,25 @@ Code-cleanup decisions, so future sessions don't re-litigate them:
   so a clipped title can never visually touch the logo, announcement, or the
   New Room button regardless of title length
 - File: `src/components/TopBar/TopBar.tsx`
+
+### Arrival notifications (ntfy, 2026-12-12)
+- `server/utils/notify.ts` — fire-and-forget POST to `NOTIFY_URL` (an ntfy topic
+  URL) with a 4s abort; every failure is swallowed, so a notification can never
+  slow down or break a room. `shouldNotify(key, window)` dedupes per key
+- **Site unlock**: `POST /gate` success → "WatchCove: new visitor", with
+  IP / country / browser. Deduped 10 min per address. Rare by nature: the gate
+  cookie lasts 30 days, so this fires for genuinely new browsers
+- **Room arrival**: the `io.of(roomId).on("connection")` handler in `room.ts`.
+  Title is `WatchCove: Room N`; body line 1 is `now occupied · N watching` for
+  the first person in the room and just `N watching` for later joins, line 2 is
+  the arrival. Deduped 10 min per (room, clientId) so a
+  phone hopping wifi↔cellular stays quiet; 1.5s delay so the display name from
+  `CMD:name` is included when it arrives, and the send is skipped if the socket
+  has already left
+- **Where "who" comes from**: `cf-connecting-ip` / `cf-ipcountry` / `user-agent`
+  headers, not `req.ip`. `trust proxy` is deliberately unset (see the gate
+  notes — per-IP rate limiting would make the 4-character gate password
+  guessable), so behind the tunnel every visitor looks like the cloudflared
+  container. Direct LAN/dev requests fall back to the socket address
+- Not included on purpose: "last one left" messages, per-message noise, and
+  anything in the chat stream — this is an arrival bell, not an audit log

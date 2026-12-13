@@ -10,6 +10,7 @@ const defaults = {
   REDIS_URL: "", // Optional, for metrics and clientId/session spoof protection
   YOUTUBE_API_KEY: "", // Optional, provide one to enable searching YouTube
   GATE_PASSWORD: "", // self-host patch: site-wide password gate (empty = gate disabled)
+  NOTIFY_URL: "", // self-host patch: ntfy topic URL for arrival notifications (empty = off)
   NODE_ENV: "", // Usually, you should let process.env.NODE_ENV override this
   SSL_KEY_FILE: "", // Optional, Filename of SSL key (to use https)
   SSL_CRT_FILE: "", // Optional, Filename of SSL cert (to use https)
